@@ -30,5 +30,25 @@ pipeline {
         }
       }
     }
+    stage('Sandbox-manager tests') {
+      steps {
+        script {
+          docker.image('python:3.12-slim').inside('-e HOME=/tmp') {
+            sh '''
+              cd platform
+              python -m venv /tmp/venv-sandbox && . /tmp/venv-sandbox/bin/activate
+              pip install -r requirements-dev.txt -r services/sandbox-manager/requirements-dev.txt
+              pytest services/sandbox-manager/tests
+              python -m compileall -q services/sandbox-manager
+            '''
+          }
+        }
+      }
+    }
+    stage('Build images') {
+      steps {
+        sh 'bash scripts/build-images.sh'
+      }
+    }
   }
 }
