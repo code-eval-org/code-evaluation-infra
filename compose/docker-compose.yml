@@ -1,0 +1,134 @@
+name: code-evaluation
+
+# Repositories are expected to be siblings:
+#   code-evaluation-platform/
+#   code-evaluation-infra/   (this file lives in its compose/ directory)
+#   code-evaluation-frontend/
+# Only sandbox-manager receives /var/run/docker.sock.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codeeval}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in compose/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-codeeval}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codeeval} -d ${POSTGRES_DB:-codeeval}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - backend
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    networks:
+      - backend
+
+  api:
+    build:
+      context: ../code-evaluation-platform
+      dockerfile: ../code-evaluation-infra/images/api/Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-codeeval}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in compose/.env}@postgres:5432/${POSTGRES_DB:-codeeval}"
+      SANDBOX_MANAGER_URL: http://sandbox-manager:8000
+      SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:?SANDBOX_MANAGER_TOKEN must be set in compose/.env}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-code-eval-python:3.12-slim}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      API_HOST: 0.0.0.0
+      API_PORT: 8000
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sandbox-manager:
+        condition: service_started
+    networks:
+      - backend
+
+  worker:
+    build:
+      context: ../code-evaluation-platform
+      dockerfile: ../code-evaluation-infra/images/worker/Dockerfile
+    restart: unless-stopped
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-codeeval}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in compose/.env}@postgres:5432/${POSTGRES_DB:-codeeval}"
+      SANDBOX_MANAGER_URL: http://sandbox-manager:8000
+      SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:?SANDBOX_MANAGER_TOKEN must be set in compose/.env}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-code-eval-python:3.12-slim}
+      WORKER_ID: ${WORKER_ID:-worker-1}
+      CELERY_QUEUE: evaluation
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      sandbox-manager:
+        condition: service_started
+    networks:
+      - backend
+
+  sandbox-manager:
+    build:
+      context: ../code-evaluation-platform
+      dockerfile: ../code-evaluation-infra/images/sandbox-manager/Dockerfile
+    restart: unless-stopped
+    environment:
+      SANDBOX_MANAGER_TOKEN: ${SANDBOX_MANAGER_TOKEN:?SANDBOX_MANAGER_TOKEN must be set in compose/.env}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-code-eval-python:3.12-slim}
+      SANDBOX_ALLOWED_IMAGES: ${SANDBOX_ALLOWED_IMAGES:-code-eval-python:3.12-slim}
+      DOCKER_HOST: unix:///var/run/docker.sock
+      MAX_CODE_BYTES: 65536
+    volumes:
+      # This is the ONLY service that receives the Docker socket.
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-999}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks:
+      - backend
+
+  frontend:
+    build:
+      context: ../code-evaluation-frontend
+      dockerfile: ../code-evaluation-infra/images/frontend/Dockerfile
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - api
+    networks:
+      - backend
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres_data:
