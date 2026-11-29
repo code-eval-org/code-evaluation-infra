@@ -1,0 +1,545 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: code-eval
+resources:
+  - ../../k8s
+  - ../../monitoring
+  - ../../alerts
+  - seed-job.yaml
+  - networkpolicy-allow-all.yaml
+images:
+  - name: ghcr.io/code-eval-org/code-eval-api
+    newTag: dev
+  - name: ghcr.io/code-eval-org/code-eval-worker
+    newTag: dev
+  - name: ghcr.io/code-eval-org/code-eval-sandbox-manager
+    newTag: dev
+  - name: ghcr.io/code-eval-org/code-evaluation-frontend
+    newTag: dev
+patches:
+  - target:
+      group: postgresql.cnpg.io
+      version: v1
+      kind: Cluster
+      name: codeeval-db
+    patch: |
+      - op: replace
+        path: /spec/instances
+        value: 1
+  - target:
+      version: v1
+      kind: PersistentVolumeClaim
+      name: prometheus-data
+    patch: |
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 2Gi
+  - target:
+      version: v1
+      kind: PersistentVolumeClaim
+      name: grafana-data
+    patch: |
+      - op: replace
+        path: /spec/resources/requests/storage
+        value: 2Gi
+  - target:
+      group: postgresql.cnpg.io
+      version: v1
+      kind: Cluster
+      name: codeeval-db
+    patch: |
+      - op: replace
+        path: /spec/resources/requests/cpu
+        value: 100m
+      - op: replace
+        path: /spec/resources/requests/memory
+        value: 128Mi
+      - op: replace
+        path: /spec/resources/limits/cpu
+        value: "1"
+      - op: replace
+        path: /spec/resources/limits/memory
+        value: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: prometheus
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: prometheus
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: prometheus
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 256Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: grafana
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: grafana
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: grafana
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: worker
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: api
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: api
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: sandbox-manager
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: sandbox-manager
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: kube-state-metrics
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: kube-state-metrics
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: kube-state-metrics
+                resources:
+                  requests:
+                    cpu: 25m
+                    memory: 64Mi
+                  limits:
+                    cpu: 200m
+                    memory: 256Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: redis
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: redis
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: redis
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: grafana
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: grafana
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: grafana
+                volumeMounts:
+                  - name: data
+                    mountPath: /var/lib/grafana
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: worker
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: worker
+                startupProbe:
+                  timeoutSeconds: 15
+                  exec:
+                    command:
+                      - python
+                      - -c
+                      - import os,redis; redis.from_url(os.environ['CELERY_BROKER_URL']).ping()
+                livenessProbe:
+                  exec:
+                    command:
+                      - python
+                      - -c
+                      - import os,redis; redis.from_url(os.environ['CELERY_BROKER_URL']).ping()
+              - name: celery-exporter
+                args:
+                  - --broker-url=redis://redis:6379/0
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints
+        value: []
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: haproxy
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/startupProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: redis
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: kube-state-metrics
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: postgres-exporter
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: redis-exporter
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: haproxy-exporter
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+      - op: add
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: api
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+        namespace: code-eval
+      spec:
+        replicas: 3
+        template:
+          metadata:
+            annotations:
+              prometheus.io/scrape: "true"
+              prometheus.io/port: "8000"
+              prometheus.io/path: "/metrics"
+          spec:
+            containers:
+              - name: api
+                command:
+                  - python
+                  - -m
+                  - uvicorn
+                  - dynamic.api_app:app
+                  - --host
+                  - 0.0.0.0
+                  - --port
+                  - "8000"
+                env:
+                  - name: BACKEND_ID
+                    valueFrom:
+                      fieldRef:
+                        fieldPath: metadata.name
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: worker
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+        namespace: code-eval
+      spec:
+        replicas: 2
+        template:
+          spec:
+            containers:
+              - name: worker
+                command:
+                  - python
+                  - -m
+                  - dynamic.worker_app
+                args: []
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: sandbox-manager
+        namespace: code-eval
+      spec:
+        template:
+          metadata:
+            annotations:
+              prometheus.io/scrape: "true"
+              prometheus.io/port: "8000"
+              prometheus.io/path: "/metrics"
+          spec:
+            containers:
+              - name: sandbox-manager
+                command:
+                  - python
+                  - -m
+                  - uvicorn
+                  - dynamic.sandbox_manager:app
+                  - --host
+                  - 0.0.0.0
+                  - --port
+                  - "8000"
+                startupProbe:
+                  httpGet:
+                    path: /healthz
+                    port: http
+                readinessProbe:
+                  httpGet:
+                    path: /readyz
+                    port: http
+                livenessProbe:
+                  httpGet:
+                    path: /healthz
+                    port: http
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/volumeMounts
+        value:
+          - name: tmp
+            mountPath: /tmp
+      - op: replace
+        path: /spec/template/spec/volumes
+        value:
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+      - op: replace
+        path: /spec/template/spec/nodeSelector
+        value: {}
+      - op: replace
+        path: /spec/template/spec/tolerations
+        value: []
+  - target:
+      version: v1
+      kind: Service
+      name: haproxy
+    patch: |
+      - op: replace
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30080
+      - op: add
+        path: /spec/ports/-
+        value:
+          name: stats
+          port: 8404
+          targetPort: stats
+          nodePort: 30404
+  - target:
+      version: v1
+      kind: Service
+      name: grafana
+    patch: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: grafana
+        namespace: code-eval
+      spec:
+        type: NodePort
+        ports:
+          - name: web
+            port: 3000
+            targetPort: web
+            nodePort: 30300
+  - target:
+      version: v1
+      kind: Service
+      name: prometheus
+    patch: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: prometheus
+        namespace: code-eval
+      spec:
+        type: NodePort
+        ports:
+          - name: web
+            port: 9090
+            targetPort: web
+            nodePort: 30090

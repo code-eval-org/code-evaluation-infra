@@ -1,0 +1,205 @@
+x-app-build: &app-build
+  context: ../../..
+  dockerfile: code-evaluation-infra/tests/load/dynamic/Dockerfile
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://codeeval:codeeval@postgres:5432/codeeval
+  REDIS_URL: redis://redis:6379/0
+  SANDBOX_MANAGER_URL: http://sandbox-manager:8000
+  SANDBOX_MANAGER_TOKEN: local-dev-token
+  CELERY_QUEUE: evaluation
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: codeeval
+      POSTGRES_PASSWORD: codeeval
+      POSTGRES_DB: codeeval
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U codeeval -d codeeval"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - codeeval
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - codeeval
+
+  seed:
+    build: *app-build
+    command: ["python", "-m", "dynamic.seed"]
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - codeeval
+
+  sandbox-manager:
+    build: *app-build
+    command: ["uvicorn", "dynamic.sandbox_manager:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: *app-env
+    ports:
+      - "127.0.0.1:8100:8000"
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    networks:
+      - codeeval
+
+  api-1:
+    build: *app-build
+    command: ["uvicorn", "dynamic.api_app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      BACKEND_ID: api-1
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - codeeval
+
+  api-2:
+    build: *app-build
+    command: ["uvicorn", "dynamic.api_app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      BACKEND_ID: api-2
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - codeeval
+
+  api-3:
+    build: *app-build
+    command: ["uvicorn", "dynamic.api_app:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *app-env
+      BACKEND_ID: api-3
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - codeeval
+
+  worker-1:
+    build: *app-build
+    command: ["python", "-m", "dynamic.worker_app"]
+    environment:
+      <<: *app-env
+      WORKER_ID: worker-1
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      sandbox-manager:
+        condition: service_started
+    networks:
+      - codeeval
+
+  worker-2:
+    build: *app-build
+    command: ["python", "-m", "dynamic.worker_app"]
+    environment:
+      <<: *app-env
+      WORKER_ID: worker-2
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      sandbox-manager:
+        condition: service_started
+    networks:
+      - codeeval
+
+  haproxy:
+    image: haproxy:3.0-alpine
+    depends_on:
+      - api-1
+      - api-2
+      - api-3
+    ports:
+      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:8404:8404"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    tmpfs:
+      - /var/run
+    networks:
+      - codeeval
+
+  haproxy-exporter:
+    image: quay.io/prometheus/haproxy-exporter:v0.15.0
+    depends_on:
+      - haproxy
+    command:
+      - --haproxy.scrape-uri=http://haproxy:8404/stats;csv
+    networks:
+      - codeeval
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    depends_on:
+      - haproxy-exporter
+      - api-1
+      - api-2
+      - api-3
+      - sandbox-manager
+      - alertmanager
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yaml:/etc/prometheus/rules/alerts.yaml:ro
+    networks:
+      - codeeval
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    networks:
+      - codeeval
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ../../monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/codeeval-dashboard.json:ro
+      - ../../monitoring/kubernetes-traffic.json:/var/lib/grafana/dashboards/kubernetes-traffic.json:ro
+      - ../../monitoring/load-balancing.json:/var/lib/grafana/dashboards/load-balancing.json:ro
+    networks:
+      - codeeval
+
+networks:
+  codeeval:
+    driver: bridge

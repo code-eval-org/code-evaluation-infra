@@ -1,0 +1,114 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "API servers UP",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum(haproxy_server_up{backend=\"api_http\"})", "legendFormat": "up" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "API HPA desired replicas",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max(kube_hpa_status_desired_replicas{namespace=\"code-eval\",horizontalpodautoscaler=\"api\"})", "legendFormat": "desired" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Worker HPA desired replicas",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max(kube_hpa_status_desired_replicas{namespace=\"code-eval\",horizontalpodautoscaler=~\"keda-hpa-worker-queue|worker\"})", "legendFormat": "desired" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Celery queue depth",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max(celery_queue_length{queue=\"evaluation\"})", "legendFormat": "queued" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per API replica",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (server) (rate(haproxy_server_server_selected_total{backend=\"api_http\"}[5m]))", "legendFormat": "{{server}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Active sessions per API replica",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (server) (haproxy_server_current_sessions{backend=\"api_http\"})", "legendFormat": "{{server}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Traffic distribution per replica (%)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "100 * sum by (server) (rate(haproxy_server_server_selected_total{backend=\"api_http\"}[5m])) / clamp_min(sum(rate(haproxy_server_server_selected_total{backend=\"api_http\"}[5m])), 1)", "legendFormat": "{{server}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "percent" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Backend health (1 = UP)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "haproxy_server_up{backend=\"api_http\"}", "legendFormat": "{{server}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 1 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Incoming requests vs rate-limit denials",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(haproxy_frontend_http_requests_total{frontend=\"http_in\"}[5m]))", "legendFormat": "requests", "format": "time_series", "instant": false },
+        { "refId": "B", "expr": "sum(rate(haproxy_frontend_requests_denied_total{frontend=\"http_in\"}[5m]))", "legendFormat": "denied", "format": "time_series", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Queue depth vs worker replicas (KEDA autoscaling)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "max(celery_queue_length{queue=\"evaluation\"})", "legendFormat": "queue depth", "format": "time_series", "instant": false },
+        { "refId": "B", "expr": "sum(kube_deployment_status_replicas_ready{namespace=\"code-eval\",deployment=\"worker\"})", "legendFormat": "worker replicas", "format": "time_series", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "API HPA current / desired / bounds",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "kube_hpa_status_current_replicas{namespace=\"code-eval\",horizontalpodautoscaler=\"api\"}", "legendFormat": "current", "format": "time_series", "instant": false },
+        { "refId": "B", "expr": "kube_hpa_status_desired_replicas{namespace=\"code-eval\",horizontalpodautoscaler=\"api\"}", "legendFormat": "desired", "format": "time_series", "instant": false },
+        { "refId": "C", "expr": "kube_hpa_spec_max_replicas{namespace=\"code-eval\",horizontalpodautoscaler=\"api\"}", "legendFormat": "max", "format": "time_series", "instant": false },
+        { "refId": "D", "expr": "kube_hpa_spec_min_replicas{namespace=\"code-eval\",horizontalpodautoscaler=\"api\"}", "legendFormat": "min", "format": "time_series", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["code-eval", "load-balancing", "autoscaling"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "title": "Load Balancing & Autoscaling",
+  "uid": "codeeval-load-balancing",
+  "version": 1
+}
