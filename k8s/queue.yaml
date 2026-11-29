@@ -1,0 +1,87 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: worker-queue
+  namespace: code-eval
+spec:
+  scaleTargetRef:
+    name: worker
+  pollingInterval: 15
+  cooldownPeriod: 120
+  minReplicaCount: 2
+  maxReplicaCount: 12
+  triggers:
+    - type: redis
+      metadata:
+        address: redis.code-eval.svc.cluster.local:6379
+        listName: evaluation
+        listLength: "5"
+        enableTLS: "false"
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 300
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: stale-job-sweeper
+  namespace: code-eval
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: worker
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: sweeper
+              image: ghcr.io/code-eval-org/code-eval-worker:dev
+              imagePullPolicy: IfNotPresent
+              args:
+                - celery
+                - -A
+                - services.worker.worker.tasks:celery_app
+                - call
+                - worker.tasks.requeue_stale_submissions
+              env:
+                - name: PYTHONPATH
+                  value: "."
+              envFrom:
+                - configMapRef:
+                    name: codeeval-config
+                - secretRef:
+                    name: codeeval-secrets
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                sizeLimit: 64Mi

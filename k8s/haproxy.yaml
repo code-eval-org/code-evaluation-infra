@@ -1,0 +1,192 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: haproxy-config
+  namespace: code-eval
+data:
+  haproxy.cfg: |
+    global
+      maxconn 4000
+      log stdout format raw local0 info
+
+    defaults
+      mode http
+      log global
+      option dontlognull
+      timeout connect 5s
+      timeout client 30s
+      timeout server 60s
+      timeout http-request 10s
+
+    frontend http_in
+      bind *:80
+      option httplog
+      http-request track-sc0 src table rate_ip
+      http-request track-sc1 req.hdr(X-API-Key) table rate_token if { req.hdr(X-API-Key) -m found }
+      acl is_api path_beg /api/v1
+      acl is_health path_beg /health
+      acl too_many_ip sc_http_req_rate(0) gt 120
+      acl too_many_token sc_http_req_rate(1) gt 600
+      http-request deny deny_status 429 content-type text/plain string "rate limit exceeded: ip" if too_many_ip
+      http-request deny deny_status 429 content-type text/plain string "rate limit exceeded: token" if too_many_token
+      use_backend api_http if is_api or is_health
+      default_backend frontend_http
+
+    backend rate_ip
+      stick-table type ip size 100k expire 1m store http_req_rate(10s),conn_rate(1s)
+
+    backend rate_token
+      stick-table type string len 128 size 100k expire 1m store http_req_rate(10s)
+
+    backend api_http
+      balance roundrobin
+      option httpchk GET /health/live
+      http-check expect status 200
+      server api1 api.code-eval.svc.cluster.local:80 check inter 5s fall 3 rise 2
+
+    backend frontend_http
+      balance roundrobin
+      server frontend1 frontend.code-eval.svc.cluster.local:3000 check inter 5s fall 3 rise 2
+
+    frontend stats
+      bind *:8404
+      stats enable
+      stats uri /stats
+      stats refresh 10s
+
+    frontend pg_write
+      bind *:5432
+      mode tcp
+      option tcplog
+      default_backend pg_primary
+
+    backend pg_primary
+      mode tcp
+      server primary codeeval-db-rw.code-eval.svc.cluster.local:5432 check inter 5s fall 3 rise 2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: haproxy
+  namespace: code-eval
+  labels:
+    app: haproxy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: haproxy
+  template:
+    metadata:
+      labels:
+        app: haproxy
+    spec:
+      serviceAccountName: haproxy
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: haproxy
+      containers:
+        - name: haproxy
+          image: docker.io/haproxy:3.0-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+            - name: stats
+              containerPort: 8404
+            - name: postgres
+              containerPort: 5432
+          resources:
+            requests:
+              cpu: 200m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /stats
+              port: stats
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /stats
+              port: stats
+            periodSeconds: 20
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy/haproxy.cfg
+              subPath: haproxy.cfg
+            - name: run
+              mountPath: /var/run
+      volumes:
+        - name: config
+          configMap:
+            name: haproxy-config
+        - name: run
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: haproxy
+  namespace: code-eval
+  labels:
+    app: haproxy
+spec:
+  type: LoadBalancer
+  selector:
+    app: haproxy
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: haproxy-stats
+  namespace: code-eval
+  labels:
+    app: haproxy
+spec:
+  type: ClusterIP
+  selector:
+    app: haproxy
+  ports:
+    - name: stats
+      port: 8404
+      targetPort: stats
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: haproxy
+  namespace: code-eval
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: haproxy

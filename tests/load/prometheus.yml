@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - alertmanager:9093
+rule_files:
+  - /etc/prometheus/rules/alerts.yaml
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090
+  - job_name: codeeval-api
+    static_configs:
+      - targets:
+          - api-1:8000
+          - api-2:8000
+          - api-3:8000
+  - job_name: sandbox-manager
+    static_configs:
+      - targets:
+          - sandbox-manager:8000
+  - job_name: haproxy-exporter
+    static_configs:
+      - targets:
+          - haproxy-exporter:9101

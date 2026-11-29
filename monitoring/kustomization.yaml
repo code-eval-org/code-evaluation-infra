@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: code-eval
+resources:
+  - prometheus.yaml
+  - alertmanager.yaml
+  - grafana.yaml
+  - exporters.yaml
+  - exporters-apps.yaml
+configMapGenerator:
+  - name: grafana-dashboards
+    files:
+      - codeeval-dashboard.json=grafana-dashboard.json
+      - kubernetes-traffic.json=kubernetes-traffic.json
+      - load-balancing.json=load-balancing.json
+generatorOptions:
+  disableNameSuffixHash: true

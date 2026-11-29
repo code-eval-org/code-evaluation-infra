@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codeeval-config
+  namespace: code-eval
+data:
+  LOG_LEVEL: "INFO"
+  REDIS_URL: "redis://redis:6379/0"
+  CELERY_BROKER_URL: "redis://redis:6379/0"
+  CELERY_RESULT_BACKEND: "redis://redis:6379/1"
+  SANDBOX_MANAGER_URL: "http://sandbox-manager:8000"
+  SANDBOX_IMAGE: "code-eval-python:3.12-slim"
+  FRONTEND_ORIGINS: "http://haproxy"
+  DATABASE_URL: "postgresql://codeeval:CHANGE_ME@codeeval-db-rw:5432/codeeval"
+  PROMETHEUS_PATH: "/metrics"

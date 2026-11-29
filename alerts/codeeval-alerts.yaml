@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: codeeval-alert-rules
+  namespace: code-eval
+data:
+  alerts.yaml: |
+    groups:
+      - name: codeeval.reliability
+        rules:
+          - alert: CeleryQueueBacklog
+            expr: max(codeeval_celery_queue_depth or celery_queue_length{queue="evaluation"}) > 100
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Celery queue depth above 100 for 5 minutes
+              description: Workers are not keeping up with submissions.
+          - alert: AutoscalingAtCeiling
+            expr: (kube_hpa_status_current_replicas{namespace="code-eval"} >= kube_hpa_spec_max_replicas{namespace="code-eval"}) and on() (max(celery_queue_length{queue="evaluation"}) > 100)
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Autoscaling reached the maximum replica count with a queue backlog
+              description: HPA/KEDA cannot add more pods; inspect maxReplicas and cluster capacity.
+          - alert: WorkerHeartbeatMissing
+            expr: min(celery_worker_up) == 0 or (time() - max(codeeval_worker_heartbeat_timestamp)) > 180
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: No Celery worker heartbeat for 3 minutes
+              description: Check worker pods and run the failure recovery demo.
+          - alert: HighTimeoutRate
+            expr: sum(rate(codeeval_sandbox_timeouts_total[5m])) > 0.5
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Sandbox timeout rate above 0.5/s
+          - alert: HighFailureRate
+            expr: sum(rate(codeeval_submissions_total{status=~"failed|error"}[5m])) / clamp_min(sum(rate(codeeval_submissions_total[5m])), 1) > 0.2
+            for: 10m
+            labels:
+              severity: warning
+            annotations:
+              summary: More than 20 percent of submissions fail or error
+          - alert: SandboxOOMKills
+            expr: sum(increase(codeeval_sandbox_oom_kills_total[10m])) > 0
+            for: 0m
+            labels:
+              severity: warning
+            annotations:
+              summary: Sandbox runner was OOM killed
+          - alert: SandboxContainersLeak
+            expr: sum(codeeval_sandbox_containers) > 20
+            for: 10m
+            labels:
+              severity: critical
+            annotations:
+              summary: Too many sandbox containers remain alive
+          - alert: APIHealthDown
+            expr: min(kube_deployment_status_replicas_available{deployment="api"}) == 0 or min(up{job="codeeval-api"}) == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: API pod is not serving metrics
+          - alert: RedisDown
+            expr: redis_up == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: Redis broker is down
+      - name: codeeval.data
+        rules:
+          - alert: PostgresDown
+            expr: pg_up == 0 or up{job="postgres-exporter"} == 0
+            for: 2m
+            labels:
+              severity: critical
+            annotations:
+              summary: PostgreSQL exporter cannot reach the cluster
+          - alert: PostgresReplicationLag
+            expr: max(pg_replication_lag) > 30 or max(codeeval_db_freshness_seconds) > 30
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Replication lag above 30 seconds
+          - alert: PodCrashLooping
+            expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: Container restarted more than 3 times in 15 minutes
+      - name: codeeval.edge
+        rules:
+          - alert: RateLimitSpike
+            expr: sum(rate(haproxy_frontend_requests_denied_total{frontend="http_in"}[5m])) > 2
+            for: 5m
+            labels:
+              severity: warning
+            annotations:
+              summary: HAProxy is returning more than 2 rate-limit responses per second

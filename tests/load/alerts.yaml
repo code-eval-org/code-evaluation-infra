@@ -1,0 +1,66 @@
+groups:
+  - name: codeeval.local.dynamic
+    rules:
+      - alert: CeleryQueueBacklog
+        expr: max(celery_queue_length{queue="evaluation"}) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Celery queue depth above 100 for 5 minutes
+      - alert: WorkerHeartbeatMissing
+        expr: min(celery_worker_up) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: No Celery worker replies to ping
+      - alert: HighTimeoutRate
+        expr: sum(rate(codeeval_sandbox_timeouts_total[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sandbox timeout rate above 0.5/s
+      - alert: HighFailureRate
+        expr: sum(rate(codeeval_submissions_total{status=~"failed|error"}[5m])) / clamp_min(sum(rate(codeeval_submissions_total[5m])), 1) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 20 percent of submissions fail or error
+      - alert: SandboxOOMKills
+        expr: sum(increase(codeeval_sandbox_oom_kills_total[10m])) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: Sandbox runner was OOM killed
+      - alert: SandboxContainersLeak
+        expr: sum(codeeval_sandbox_containers) > 20
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Too many sandbox executions remain active
+      - alert: DBFreshnessHigh
+        expr: max(codeeval_db_freshness_seconds) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Database heartbeat is stale
+      - alert: APIHealthDown
+        expr: min(up{job="codeeval-api"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: API instance is not serving metrics
+      - alert: RateLimitSpike
+        expr: sum(rate(haproxy_frontend_requests_denied_total{frontend="http_in"}[1m])) > 2
+        for: 10s
+        labels:
+          severity: warning
+        annotations:
+          summary: HAProxy is returning more than 2 rate-limit responses per second

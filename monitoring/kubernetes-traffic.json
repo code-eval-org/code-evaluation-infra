@@ -1,0 +1,93 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "API ready replicas",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "min(kube_deployment_status_replicas_ready{namespace=\"code-eval\",deployment=\"api\"})", "legendFormat": "api" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Worker ready replicas",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "min(kube_deployment_status_replicas_ready{namespace=\"code-eval\",deployment=\"worker\"})", "legendFormat": "worker" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "API endpoints available",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "min(kube_endpoint_address_available{namespace=\"code-eval\",endpoint=\"api\"})", "legendFormat": "endpoints" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Celery queue depth",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "max(celery_queue_length{queue=\"evaluation\"})", "legendFormat": "queued" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Service traffic: API vs frontend",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (backend) (rate(haproxy_backend_sessions_total{backend=~\"api_http|frontend_http\"}[5m]))", "legendFormat": "{{backend}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP request rate and denials",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(haproxy_frontend_http_requests_total{frontend=\"http_in\"}[5m]))", "legendFormat": "requests", "format": "time_series", "instant": false },
+        { "refId": "B", "expr": "sum(rate(haproxy_frontend_requests_denied_total{frontend=\"http_in\"}[5m]))", "legendFormat": "denied", "format": "time_series", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Ready replicas by deployment",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (deployment) (kube_deployment_status_replicas_ready{namespace=\"code-eval\"})", "legendFormat": "{{deployment}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "HPA desired vs current replicas",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "refId": "A", "expr": "sum by (horizontalpodautoscaler) (kube_hpa_status_desired_replicas{namespace=\"code-eval\"})", "legendFormat": "desired {{horizontalpodautoscaler}}", "format": "time_series", "instant": false },
+        { "refId": "B", "expr": "sum by (horizontalpodautoscaler) (kube_hpa_status_current_replicas{namespace=\"code-eval\"})", "legendFormat": "current {{horizontalpodautoscaler}}", "format": "time_series", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Service endpoints available",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "refId": "A", "expr": "sum by (endpoint) (kube_endpoint_address_available{namespace=\"code-eval\",endpoint=~\"api|frontend|redis|sandbox-manager|codeeval-db-rw|codeeval-db-ro\"})", "legendFormat": "{{endpoint}}", "format": "time_series", "instant": false }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["code-eval", "kubernetes", "traffic"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "title": "Kubernetes Traffic",
+  "uid": "codeeval-k8s-traffic",
+  "version": 1
+}

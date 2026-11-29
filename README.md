@@ -1,2 +1,12 @@
 # code-evaluation-infra
 Compose, Kubernetes, monitoring, Jenkins pipeline, secret templates
+
+## Student 5 deliverables
+
+- `k8s/`: API, worker, frontend, sandbox-manager, PostgreSQL (CloudNativePG HA), Redis, HAProxy, NetworkPolicies, queue scaling and stale-job CronJob.
+- `monitoring/`: Prometheus, Alertmanager, Grafana and exporters.
+- `alerts/`: reliability, database and edge alert rules.
+- `overlays/staging/` and `overlays/production/`: image-tag and replica overlays.
+- `docs/kubernetes.md`, `docs/monitoring.md`, `docs/runbook-recovery.md`.
+
+Prerequisites: CloudNativePG operator and KEDA. Secrets are templates only; see `k8s/secrets.template.yaml`.
