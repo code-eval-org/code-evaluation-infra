@@ -123,6 +123,11 @@ def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/health/ready")
+def ready() -> dict[str, str]:
+    return {"status": "ready"}
+
+
 @app.get("/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}

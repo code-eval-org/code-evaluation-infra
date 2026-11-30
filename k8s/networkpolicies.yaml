@@ -221,6 +221,10 @@ spec:
           port: 9808
         - protocol: TCP
           port: 9809
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 9121
     - from:
         - podSelector:
             matchLabels:
@@ -250,3 +254,17 @@ spec:
       ports:
         - protocol: TCP
           port: 8404
+    - to:
+        - podSelector:
+            matchLabels:
+              app: kube-state-metrics
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - podSelector:
+            matchLabels:
+              app: redis-exporter
+      ports:
+        - protocol: TCP
+          port: 9121

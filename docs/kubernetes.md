@@ -32,10 +32,10 @@ Example creation:
 ```bash
 kubectl create namespace code-eval --dry-run=client -o yaml | kubectl apply -f -
 kubectl create secret generic codeeval-secrets -n code-eval \
-  --from-literal=DATABASE_URL='postgresql://codeeval:<pw>@codeeval-db-rw:5432/codeeval' \
+  --from-literal=DATABASE_URL='postgresql+psycopg://codeeval:<pw>@codeeval-db-rw:5432/codeeval' \
   --from-literal=REDIS_PASSWORD='<pw>' \
   --from-literal=SANDBOX_MANAGER_TOKEN='<token>' \
-  --from-literal=POSTGRES_EXPORTER_DSN='postgresql://codeeval_exporter:<pw>@codeeval-db-ro:5432/codeeval' \
+  --from-literal=POSTGRES_EXPORTER_DSN='postgresql://codeeval:<pw>@codeeval-db-rw:5432/codeeval' \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 

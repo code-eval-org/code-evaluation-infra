@@ -9,7 +9,7 @@ import psycopg
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://codeeval:codeeval@postgres:5432/codeeval",
-)
+).replace("postgresql+psycopg://", "postgresql://", 1)
 
 REFERENCE_DOUBLE = "n = int(input())\nprint(n * 2)\n"
 REFERENCE_SUM = "a, b = map(int, input().split())\nprint(a + b)\n"
