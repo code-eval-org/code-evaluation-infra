@@ -69,19 +69,19 @@ spec:
                 - ALL
           startupProbe:
             httpGet:
-              path: /healthz
+              path: /health/live
               port: http
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
-              path: /readyz
+              path: /health/live
               port: http
             periodSeconds: 10
             timeoutSeconds: 3
           livenessProbe:
             httpGet:
-              path: /healthz
+              path: /health/live
               port: http
             periodSeconds: 20
             timeoutSeconds: 5

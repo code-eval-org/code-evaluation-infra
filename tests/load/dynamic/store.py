@@ -18,7 +18,7 @@ from shared.store_contracts import (
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://codeeval:codeeval@postgres:5432/codeeval",
-)
+).replace("postgresql+psycopg://", "postgresql://", 1)
 
 
 def _utcnow() -> datetime:

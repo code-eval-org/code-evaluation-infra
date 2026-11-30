@@ -1,0 +1,55 @@
+RUN CODE-EVALUATION-INFRA (kind, DEV ONLY)
+
+1) Cluster
+kind create cluster --name codeeval
+kubectl config use-context kind-codeeval
+
+2) Operators
+kubectl apply --server-side --force-conflicts -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.2.yaml
+kubectl apply --server-side --force-conflicts -f https://github.com/kedacore/keda/releases/download/v2.21.0/keda-2.21.0.yaml
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl patch deployment metrics-server -n kube-system --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+kubectl -n cnpg-system rollout status deployment/cloudnative-pg-controller-manager --timeout=300s
+kubectl -n keda rollout status deployment/keda-controller --timeout=300s
+kubectl -n kube-system rollout status deployment/metrics-server --timeout=300s
+
+3) Secrets locaux (DEV)
+kubectl create namespace code-eval --dry-run=client -o yaml | kubectl apply -f -
+kubectl create secret generic codeeval-secrets -n code-eval --from-literal=DATABASE_URL='postgresql+psycopg://codeeval:codeeval@codeeval-db-rw:5432/codeeval' --from-literal=REDIS_PASSWORD='redis' --from-literal=SANDBOX_MANAGER_TOKEN='local-dev-token' --from-literal=POSTGRES_EXPORTER_DSN='postgresql://codeeval:codeeval@codeeval-db-rw:5432/codeeval' --dry-run=client -o yaml | kubectl apply -f -
+kubectl create secret generic codeeval-db-initdb -n code-eval --from-literal=username='codeeval' --from-literal=password='codeeval' --from-literal=postgres-password='codeeval' --from-literal=replication-password='codeeval' --dry-run=client -o yaml | kubectl apply -f -
+kubectl create secret generic grafana-secrets -n code-eval --from-literal=admin-password='admin' --dry-run=client -o yaml | kubectl apply -f -
+
+4) Build images (depuis C:\Users\tassili\Desktop\cloude-projct-evl)
+$PARENT="C:\Users\tassili\Desktop\cloude-projct-evl"
+docker build -f "$PARENT\code-evaluation-infra\tests\load\dynamic\Dockerfile" -t ghcr.io/code-eval-org/code-eval-api:dev "$PARENT"
+docker tag ghcr.io/code-eval-org/code-eval-api:dev ghcr.io/code-eval-org/code-eval-worker:dev
+docker tag ghcr.io/code-eval-org/code-eval-api:dev ghcr.io/code-eval-org/code-eval-sandbox-manager:dev
+docker build -f "$PARENT\code-evaluation-infra\tests\load\dynamic\frontend.Dockerfile" -t ghcr.io/code-eval-org/code-evaluation-frontend:dev "$PARENT\code-evaluation-infra\tests\load\dynamic"
+kind load docker-image --name codeeval ghcr.io/code-eval-org/code-eval-api:dev
+kind load docker-image --name codeeval ghcr.io/code-eval-org/code-eval-worker:dev
+kind load docker-image --name codeeval ghcr.io/code-eval-org/code-eval-sandbox-manager:dev
+kind load docker-image --name codeeval ghcr.io/code-eval-org/code-evaluation-frontend:dev
+
+5) Deploy
+cd C:\Users\tassili\Desktop\cloude-projct-evl\code-evaluation-infra
+kubectl apply -k overlays/kind
+kubectl wait --for=condition=Ready cluster/codeeval-db -n code-eval --timeout=600s
+kubectl wait --for=condition=Available deployment --all -n code-eval --timeout=900s
+kubectl wait --for=condition=Complete job/codeeval-seed -n code-eval --timeout=300s
+
+6) Acces (4 terminaux separes)
+kubectl -n code-eval port-forward svc/haproxy 18080:80
+kubectl -n code-eval port-forward svc/haproxy-stats 18404:8404
+kubectl -n code-eval port-forward svc/prometheus 19090:9090
+kubectl -n code-eval port-forward svc/grafana 13000:3000
+
+7) Verification
+curl http://127.0.0.1:18080/api/v1/problems
+curl http://127.0.0.1:18080/health/ready
+curl http://127.0.0.1:18404/stats
+curl http://127.0.0.1:19090/-/healthy
+curl http://127.0.0.1:13000/
+python tests/load/rate_limit_burst.py --url http://127.0.0.1:18080/api/v1/problems --token demo-token --requests 1000 --workers 50
+
+8) Cleanup
+kind delete cluster --name codeeval
