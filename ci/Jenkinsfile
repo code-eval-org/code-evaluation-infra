@@ -2,6 +2,8 @@ pipeline {
   agent any
   parameters {
     string(name: 'PLATFORM_BRANCH', defaultValue: 'main')
+    booleanParam(name: 'PUSH_IMAGES', defaultValue: false,
+                 description: 'Push the images to GHCR')
   }
   environment {
     ORG = 'https://github.com/code-eval-org'
@@ -48,6 +50,16 @@ pipeline {
     stage('Build images') {
       steps {
         sh 'bash scripts/build-images.sh'
+      }
+    }
+    stage('Push images') {
+      when { expression { params.PUSH_IMAGES } }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'ghcr-token',
+                                          usernameVariable: 'GHCR_USER',
+                                          passwordVariable: 'GHCR_TOKEN')]) {
+          sh 'bash scripts/tag-and-push.sh'
+        }
       }
     }
   }
