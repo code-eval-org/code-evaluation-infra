@@ -67,6 +67,38 @@ pipeline {
         }
       }
     }
+    stage('Seed test') {
+      steps {
+        dir('problems') {
+          git url: "${ORG}/code-evaluation-problems.git",
+              branch: 'main', credentialsId: 'github-token'
+        }
+        script {
+          docker.image('postgres:16-alpine').withRun('-e POSTGRES_PASSWORD=test -e POSTGRES_DB=codeeval_seed') { pg ->
+            timeout(time: 3, unit: 'MINUTES') {
+              sh "until docker exec ${pg.id} pg_isready -h 127.0.0.1 -U postgres -d codeeval_seed; do sleep 2; done"
+            }
+            docker.image('python:3.12-slim').inside("-e HOME=/tmp --link ${pg.id}:db") {
+              sh '''
+                cd platform
+                python -m venv /tmp/venv-seed && . /tmp/venv-seed/bin/activate
+                pip install -r requirements-dev.txt -r db/requirements.txt
+                export DATABASE_URL=postgresql://postgres:test@db:5432/codeeval_seed
+                export ALEMBIC_CONFIG=db/migrations/alembic.ini
+                alembic upgrade head
+                alembic current
+                alembic check
+                python db/seed/seed.py --problems-dir ../problems/problems
+                python db/seed/seed.py --problems-dir ../problems/problems
+              '''
+            }
+          }
+        }
+      }
+      post {
+        always { sh 'rm -rf problems' }
+      }
+    }
     stage('Build images') {
       steps {
         sh 'bash scripts/build-images.sh'
