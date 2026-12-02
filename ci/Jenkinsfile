@@ -24,7 +24,7 @@ pipeline {
             sh '''
               cd platform
               python -m venv /tmp/venv && . /tmp/venv/bin/activate
-              pip install -r requirements-dev.txt
+               requirements-dev.txt
               pytest
               python -m compileall -q .
             '''
@@ -39,7 +39,7 @@ pipeline {
             sh '''
               cd platform
               python -m venv /tmp/venv-sandbox && . /tmp/venv-sandbox/bin/activate
-              pip install -r requirements-dev.txt -r services/sandbox-manager/requirements-dev.txt
+              pip install --default-timeout=120 --retries 5 -r requirements-dev.txt -r services/sandbox-manager/requirements-dev.txt
               pytest services/sandbox-manager/tests
               python -m compileall -q services/sandbox-manager
             '''
@@ -58,7 +58,7 @@ pipeline {
               sh '''
                 cd platform
                 python -m venv /tmp/venv-db && . /tmp/venv-db/bin/activate
-                pip install -r requirements-dev.txt -r db/requirements.txt
+                pip install --default-timeout=120 --retries 5 -r requirements-dev.txt -r db/requirements.txt
                 export TEST_DATABASE_URL=postgresql+psycopg://postgres:test@db:5432/codeeval_test
                 python -m pytest db/tests
               '''
@@ -82,7 +82,7 @@ pipeline {
               sh '''
                 cd platform
                 python -m venv /tmp/venv-seed && . /tmp/venv-seed/bin/activate
-                pip install -r requirements-dev.txt -r db/requirements.txt
+                pip install --default-timeout=120 --retries 5 -r requirements-dev.txt -r db/requirements.txt
                 export DATABASE_URL=postgresql://postgres:test@db:5432/codeeval_seed
                 export ALEMBIC_CONFIG=db/migrations/alembic.ini
                 alembic upgrade head
