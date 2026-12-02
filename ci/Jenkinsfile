@@ -24,7 +24,7 @@ pipeline {
             sh '''
               cd platform
               python -m venv /tmp/venv && . /tmp/venv/bin/activate
-               requirements-dev.txt
+              pip install --default-timeout=120 --retries 5 -r requirements-dev.txt
               pytest
               python -m compileall -q .
             '''
