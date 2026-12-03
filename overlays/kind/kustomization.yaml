@@ -61,6 +61,26 @@ patches:
         path: /spec/resources/limits/memory
         value: 512Mi
   - target:
+      group: postgresql.cnpg.io
+      version: v1
+      kind: Cluster
+      name: codeeval-db
+    patch: |
+      - op: add
+        path: /spec/probes
+        value:
+          liveness:
+            isolationCheck:
+              enabled: false
+            timeoutSeconds: 10
+            failureThreshold: 6
+          readiness:
+            timeoutSeconds: 10
+            failureThreshold: 6
+      - op: add
+        path: /spec/smartShutdownTimeout
+        value: 60
+  - target:
       group: apps
       version: v1
       kind: Deployment
