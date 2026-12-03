@@ -7,6 +7,8 @@ Compose, Kubernetes, monitoring, Jenkins pipeline, secret templates
 - `monitoring/`: Prometheus, Alertmanager, Grafana and exporters.
 - `alerts/`: reliability, database and edge alert rules.
 - `overlays/staging/` and `overlays/production/`: image-tag and replica overlays.
-- `docs/kubernetes.md`, `docs/monitoring.md`, `docs/runbook-recovery.md`.
+- `overlays/jenkins/`: deployment overlay for API, worker and sandbox-manager at public image tag `84457a9`.
+- `ci/jenkins-rbac.yaml`: least-privilege ServiceAccount, Role and RoleBinding for Jenkins.
+- `docs/kubernetes.md`, `docs/monitoring.md`, `docs/runbook-recovery.md`, `docs/jenkins-kubernetes.md`.
 
 Prerequisites: CloudNativePG operator and KEDA. Secrets are templates only; see `k8s/secrets.template.yaml`.

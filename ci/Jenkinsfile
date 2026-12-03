@@ -4,6 +4,8 @@ pipeline {
     string(name: 'PLATFORM_BRANCH', defaultValue: 'main')
     booleanParam(name: 'PUSH_IMAGES', defaultValue: false,
                  description: 'Push the images to GHCR')
+    booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: false,
+                 description: 'Deploy the public 84457a9 images to Kubernetes')
   }
   environment {
     ORG = 'https://github.com/code-eval-org'
@@ -111,6 +113,46 @@ pipeline {
                                           usernameVariable: 'GHCR_USER',
                                           passwordVariable: 'GHCR_TOKEN')]) {
           sh 'bash scripts/tag-and-push.sh'
+        }
+      }
+    }
+    stage('Deploy to Kubernetes') {
+      when { expression { params.DEPLOY_TO_K8S } }
+      options { timeout(time: 15, unit: 'MINUTES') }
+      steps {
+        withCredentials([file(credentialsId: 'jenkins-kubeconfig',
+                              variable: 'KUBECONFIG')]) {
+          sh '''
+            set -euo pipefail
+            export KUBECONFIG
+            kubectl version --request-timeout=15s
+            kubectl kustomize overlays/jenkins >/dev/null
+            kubectl -n code-eval get serviceaccount jenkins-deployer >/dev/null
+            kubectl apply -k overlays/jenkins
+            kubectl -n code-eval wait --for=condition=Ready cluster.postgresql.cnpg.io/codeeval-db --timeout=600s
+            kubectl -n code-eval rollout status deployment/redis --timeout=180s
+            kubectl -n code-eval rollout status deployment/api --timeout=300s
+            kubectl -n code-eval rollout status deployment/worker --timeout=300s
+            kubectl -n code-eval rollout status deployment/sandbox-manager --timeout=300s
+            kubectl -n code-eval get deployment api worker sandbox-manager redis
+            kubectl -n code-eval get pods -o wide
+            kubectl -n code-eval get deployment api worker sandbox-manager redis \\
+              -o jsonpath='{range .items[*]}{.metadata.name}{"="}{.spec.template.spec.containers[0].image}{"\\n"}{end}'
+          '''
+        }
+      }
+      post {
+        failure {
+          withCredentials([file(credentialsId: 'jenkins-kubeconfig',
+                                variable: 'KUBECONFIG')]) {
+            sh '''
+              set +e
+              export KUBECONFIG
+              kubectl -n code-eval get pods -o wide
+              kubectl -n code-eval describe deployment api worker sandbox-manager redis
+              kubectl -n code-eval get events --sort-by=.lastTimestamp | tail -n 50
+            '''
+          }
         }
       }
     }

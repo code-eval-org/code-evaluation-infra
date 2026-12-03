@@ -60,6 +60,8 @@ kustomize edit set image ghcr.io/code-eval-org/code-eval-sandbox-manager:<git-sh
 kustomize edit set image ghcr.io/code-eval-org/code-evaluation-frontend:<git-sha>
 ```
 
+Jenkins deploys `overlays/jenkins`, which pins the public API, worker and sandbox-manager images to the immutable platform tag `84457a9`. The CNPG cluster, HAProxy, frontend, namespace and Secrets are prepared by the cluster administrator. The deployer ServiceAccount, Role, RoleBinding and Jenkins credential setup are documented in `docs/jenkins-kubernetes.md`.
+
 ## Services and topology
 
 | Workload | Replicas | Notes |
