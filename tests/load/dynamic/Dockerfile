@@ -14,6 +14,7 @@ COPY code-evaluation-platform/db /app/db
 RUN pip install --no-cache-dir \
     -r /app/requirements-dev.txt \
     "psycopg[binary]>=3.2,<4" \
+    "psycopg_pool>=3.2,<4" \
     "prometheus-client>=0.20,<1"
 
 COPY code-evaluation-infra/tests/load/dynamic /app/dynamic

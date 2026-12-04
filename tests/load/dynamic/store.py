@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 from shared.contracts import TestCaseContract
 from shared.enums import OutputMode, SubmissionStatus, TestResultStatus
@@ -26,15 +27,26 @@ def _utcnow() -> datetime:
 
 
 class PostgresStore:
-    def _connect(self) -> psycopg.Connection:
-        return psycopg.connect(
-            DATABASE_URL,
-            row_factory=dict_row,
-            connect_timeout=5,
+    def __init__(self, database_url: str | None = None) -> None:
+        self._pool = ConnectionPool(
+            conninfo=database_url or DATABASE_URL,
+            min_size=int(os.getenv("DB_POOL_MIN_SIZE", "1")),
+            max_size=int(os.getenv("DB_POOL_MAX_SIZE", "8")),
+            timeout=float(os.getenv("DB_POOL_TIMEOUT", "5")),
+            kwargs={"row_factory": dict_row, "connect_timeout": 5},
+            open=True,
         )
 
+    def connection(self, timeout: float | None = None):
+        if timeout is None:
+            return self._pool.connection()
+        return self._pool.connection(timeout=timeout)
+
+    def close(self) -> None:
+        self._pool.close()
+
     def ping(self) -> None:
-        with self._connect() as conn:
+        with self.connection() as conn:
             conn.execute("SELECT 1")
 
     def create(
@@ -44,7 +56,7 @@ class PostgresStore:
         submission_id: UUID | None = None,
     ) -> SubmissionDetail:
         sid = submission_id or uuid4()
-        with self._connect() as conn:
+        with self.connection() as conn:
             conn.execute(
                 """
                 INSERT INTO submissions (id, problem_id, code, status, created_at)
@@ -56,11 +68,11 @@ class PostgresStore:
             return self._detail(conn, sid)
 
     def get(self, submission_id: UUID) -> SubmissionDetail | None:
-        with self._connect() as conn:
+        with self.connection() as conn:
             return self._detail(conn, submission_id)
 
     def list_problems(self) -> tuple[ProblemRecord, ...]:
-        with self._connect() as conn:
+        with self.connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM problems ORDER BY created_at, id"
             ).fetchall()
@@ -81,7 +93,7 @@ class PostgresStore:
         submission_id: UUID,
         worker_id: str,
     ) -> EvaluationJob | None:
-        with self._connect() as conn:
+        with self.connection() as conn:
             row = conn.execute(
                 "SELECT status FROM submissions WHERE id = %s FOR UPDATE",
                 (submission_id,),
@@ -139,7 +151,7 @@ class PostgresStore:
         final_status: SubmissionStatus,
         worker_id: str,
     ) -> None:
-        with self._connect() as conn:
+        with self.connection() as conn:
             conn.execute(
                 "DELETE FROM test_results WHERE submission_id = %s",
                 (submission_id,),
@@ -179,7 +191,7 @@ class PostgresStore:
             )
 
     def find_stale_running(self, threshold_seconds: float) -> tuple[UUID, ...]:
-        with self._connect() as conn:
+        with self.connection() as conn:
             rows = conn.execute(
                 """
                 SELECT id FROM submissions
@@ -202,7 +214,7 @@ class PostgresStore:
         return ids
 
     def _code(self, submission_id: UUID) -> str:
-        with self._connect() as conn:
+        with self.connection() as conn:
             row = conn.execute(
                 "SELECT code FROM submissions WHERE id = %s",
                 (submission_id,),

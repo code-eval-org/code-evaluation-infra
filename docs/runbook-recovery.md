@@ -71,13 +71,17 @@ Expect `200` responses followed by `429`. Confirm the `RateLimitSpike` alert and
 
 ## Rollback
 
-Student 4's pipeline redeploys the previous Git SHA tag. In Kubernetes:
+Student 4's pipeline deploys `overlays/jenkins` with the public image tag `84457a9`. The overlay manages the API, worker and sandbox-manager; the CNPG cluster, HAProxy and frontend are prepared by the administrator. For a rollback, set the previous Git SHA in that overlay and reapply it:
 
 ```bash
-cd overlays/production
+cd overlays/jenkins
 kustomize edit set image ghcr.io/code-eval-org/code-eval-api:<previous-sha>
+kustomize edit set image ghcr.io/code-eval-org/code-eval-worker:<previous-sha>
+kustomize edit set image ghcr.io/code-eval-org/code-eval-sandbox-manager:<previous-sha>
 kubectl apply -k .
 kubectl -n code-eval rollout status deploy/api
+kubectl -n code-eval rollout status deploy/worker
+kubectl -n code-eval rollout status deploy/sandbox-manager
 ```
 
 Database schema rollbacks are owned by Student 2 (Alembic downgrade) and are never performed automatically.
