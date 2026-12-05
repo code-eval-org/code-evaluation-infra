@@ -20,4 +20,4 @@ COPY db ./db
 USER 65534:65534
 EXPOSE 8000
 
-CMD ["uvicorn", "services.api.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "db.api_app:app", "--host", "0.0.0.0", "--port", "8000"]
