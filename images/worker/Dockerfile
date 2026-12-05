@@ -19,5 +19,5 @@ COPY db ./db
 
 USER 65534:65534
 
-CMD ["celery", "-A", "services.worker.worker.tasks:celery_app", "worker", \
-     "--loglevel=INFO", "-Q", "evaluation"]
+CMD ["celery", "-A", "db.worker_app:celery_app", "worker", \
+     "--loglevel=INFO", "-Q", "evaluation", "--concurrency=1"]
