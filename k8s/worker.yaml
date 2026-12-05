@@ -58,7 +58,7 @@ spec:
           args:
             - celery
             - -A
-            - services.worker.worker.tasks:celery_app
+            - db.worker_app:celery_app
             - worker
             - --loglevel=INFO
             - -Q
@@ -84,7 +84,7 @@ spec:
               command:
                 - sh
                 - -c
-                - celery -A services.worker.worker.tasks:celery_app inspect ping -t 5
+                - celery -A db.worker_app:celery_app inspect ping -t 5
             periodSeconds: 10
             failureThreshold: 12
           livenessProbe:
@@ -92,7 +92,7 @@ spec:
               command:
                 - sh
                 - -c
-                - celery -A services.worker.worker.tasks:celery_app inspect ping -t 5
+                - celery -A db.worker_app:celery_app inspect ping -t 5
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 3
