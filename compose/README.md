@@ -22,6 +22,10 @@ docker compose config       # validate interpolation
 docker compose up -d --build
 ```
 
+The frontend reads `API_BASE_URL` at runtime. Compose defaults it to
+`http://localhost:8000`; Kubernetes leaves it empty so browser requests use the
+same-origin `/api/v1` route through HAProxy.
+
 Useful commands:
 
 ```bash
