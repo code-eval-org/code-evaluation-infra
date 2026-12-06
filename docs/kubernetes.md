@@ -50,6 +50,13 @@ kubectl -n code-eval wait --for=condition=Ready cluster/codeeval-db --timeout=30
 kubectl apply -k overlays/production
 ```
 
+`k8s/networkpolicies.yaml` starts from a namespace-wide `default-deny-ingress`
+policy. The `allow-*` policies in the same file are required on any CNI that
+enforces NetworkPolicy (Calico, Cilium, ...): they permit HAProxy ingress,
+Redis and CloudNativePG ingress, worker-to-sandbox traffic, frontend-to-API
+traffic and the Prometheus/Grafana/Alertmanager flows. The kind overlay layers
+`allow-all-kind` on top, so kind development is unaffected.
+
 Image tags are produced by Student 4's pipeline from the Git SHA. `overlays/staging` and `overlays/production` currently use the mutable tags `staging` and `production`; update them from CI with:
 
 ```bash

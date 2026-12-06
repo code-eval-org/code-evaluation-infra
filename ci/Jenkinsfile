@@ -5,7 +5,9 @@ pipeline {
     booleanParam(name: 'PUSH_IMAGES', defaultValue: false,
                  description: 'Push the images to GHCR')
     booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: false,
-                 description: 'Deploy the public 84457a9 images to Kubernetes')
+                 description: 'Deploy the application overlay to Kubernetes')
+    string(name: 'IMAGE_TAG', defaultValue: '',
+           description: 'Image tag to deploy. Leave empty to use the tag built by this run when PUSH_IMAGES is enabled, otherwise the pinned 84457a9 tag.')
   }
   environment {
     ORG = 'https://github.com/code-eval-org'
@@ -118,27 +120,13 @@ pipeline {
     }
     stage('Deploy to Kubernetes') {
       when { expression { params.DEPLOY_TO_K8S } }
-      options { timeout(time: 15, unit: 'MINUTES') }
+      options { timeout(time: 30, unit: 'MINUTES') }
       steps {
         withCredentials([file(credentialsId: 'jenkins-kubeconfig',
                               variable: 'KUBECONFIG')]) {
-          sh '''
-            set -euo pipefail
-            export KUBECONFIG
-            kubectl version --request-timeout=15s
-            kubectl kustomize overlays/jenkins >/dev/null
-            kubectl -n code-eval get serviceaccount jenkins-deployer >/dev/null
-            kubectl apply -k overlays/jenkins
-            kubectl -n code-eval wait --for=condition=Ready cluster.postgresql.cnpg.io/codeeval-db --timeout=600s
-            kubectl -n code-eval rollout status deployment/redis --timeout=180s
-            kubectl -n code-eval rollout status deployment/api --timeout=300s
-            kubectl -n code-eval rollout status deployment/worker --timeout=300s
-            kubectl -n code-eval rollout status deployment/sandbox-manager --timeout=300s
-            kubectl -n code-eval get deployment api worker sandbox-manager redis
-            kubectl -n code-eval get pods -o wide
-            kubectl -n code-eval get deployment api worker sandbox-manager redis \\
-              -o jsonpath='{range .items[*]}{.metadata.name}{"="}{.spec.template.spec.containers[0].image}{"\\n"}{end}'
-          '''
+          withEnv(["IMAGE_TAG=${params.IMAGE_TAG}", "PUSH_IMAGES=${params.PUSH_IMAGES}"]) {
+            sh 'bash scripts/deploy-jenkins.sh'
+          }
         }
       }
       post {
@@ -147,9 +135,20 @@ pipeline {
                                 variable: 'KUBECONFIG')]) {
             sh '''
               set +e
-              export KUBECONFIG
+              export KUBECONFIG="$KUBECONFIG"
+              echo '==> api readiness'
+              kubectl get --raw /readyz --request-timeout=15s
+              echo '==> deployments'
+              kubectl -n code-eval get deployment api worker sandbox-manager redis -o wide
+              echo '==> pods'
               kubectl -n code-eval get pods -o wide
+              echo '==> persistentvolumeclaims'
+              kubectl -n code-eval get pvc
+              echo '==> scaledobjects'
+              kubectl -n code-eval get scaledobject
+              echo '==> describe deployments'
               kubectl -n code-eval describe deployment api worker sandbox-manager redis
+              echo '==> recent events'
               kubectl -n code-eval get events --sort-by=.lastTimestamp | tail -n 50
             '''
           }

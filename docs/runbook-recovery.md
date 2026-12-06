@@ -71,7 +71,17 @@ Expect `200` responses followed by `429`. Confirm the `RateLimitSpike` alert and
 
 ## Rollback
 
-Student 4's pipeline deploys `overlays/jenkins` with the public image tag `84457a9`. The overlay manages the API, worker and sandbox-manager; the CNPG cluster, HAProxy and frontend are prepared by the administrator. For a rollback, set the previous Git SHA in that overlay and reapply it:
+Student 4's pipeline deploys `overlays/jenkins`. The overlay manages the API,
+worker and sandbox-manager; the CNPG cluster, HAProxy and frontend are prepared
+by the administrator. For a rollback, redeploy the previous immutable tag
+without editing Git:
+
+```bash
+export KUBECONFIG=./jenkins-kubeconfig
+IMAGE_TAG=<previous-sha> bash scripts/deploy-jenkins.sh
+```
+
+To change the persistent default, edit the overlay and reapply it:
 
 ```bash
 cd overlays/jenkins
