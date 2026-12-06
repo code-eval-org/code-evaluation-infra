@@ -67,7 +67,7 @@ kustomize edit set image ghcr.io/code-eval-org/code-eval-sandbox-manager:<git-sh
 kustomize edit set image ghcr.io/code-eval-org/code-evaluation-frontend:<git-sha>
 ```
 
-Jenkins deploys `overlays/jenkins`, which pins the public API, worker and sandbox-manager images to the immutable platform tag `84457a9`. The CNPG cluster, HAProxy, frontend, namespace and Secrets are prepared by the cluster administrator. The deployer ServiceAccount, Role, RoleBinding and Jenkins credential setup are documented in `docs/jenkins-kubernetes.md`.
+Jenkins deploys `overlays/jenkins-kind` by default, which pins the public API, worker and sandbox-manager images to the immutable platform tag `84457a9` and sizes one replica of each workload for a single-node development cluster. Set the `K8S_OVERLAY` build parameter to `overlays/jenkins` for a production-sized cluster. Both overlays keep the real NetworkPolicies. The CNPG cluster, HAProxy, frontend, namespace and Secrets are prepared by the cluster administrator. The deployer ServiceAccount, Role, RoleBinding and Jenkins credential setup are documented in `docs/jenkins-kubernetes.md`.
 
 ## Services and topology
 

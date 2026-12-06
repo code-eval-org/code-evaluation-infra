@@ -102,16 +102,23 @@ kubectl -n "$NAMESPACE" wait --for=condition=Ready \
   cluster.postgresql.cnpg.io/codeeval-db --timeout="$DB_WAIT_TIMEOUT" \
   || die "CloudNativePG cluster codeeval-db did not become Ready; check database pods and operator logs"
 
+failed_rollouts=()
 for deployment in redis api worker sandbox-manager; do
   log "Waiting for rollout: deployment/$deployment"
-  kubectl -n "$NAMESPACE" rollout status "deployment/$deployment" --timeout="$ROLLOUT_TIMEOUT"
+  if ! kubectl -n "$NAMESPACE" rollout status "deployment/$deployment" --timeout="$ROLLOUT_TIMEOUT"; then
+    failed_rollouts+=("$deployment")
+  fi
 done
 
 log "Deployment summary"
-kubectl -n "$NAMESPACE" get deployment api worker sandbox-manager redis
-kubectl -n "$NAMESPACE" get pods -o wide
-kubectl -n "$NAMESPACE" get pvc
+kubectl -n "$NAMESPACE" get deployment api worker sandbox-manager redis || true
+kubectl -n "$NAMESPACE" get pods -o wide || true
+kubectl -n "$NAMESPACE" get pvc || true
 kubectl -n "$NAMESPACE" get deployment api worker sandbox-manager redis \
-  -o jsonpath='{range .items[*]}{.metadata.name}{"="}{.spec.template.spec.containers[0].image}{"\n"}{end}'
+  -o jsonpath='{range .items[*]}{.metadata.name}{"="}{.spec.template.spec.containers[0].image}{"\n"}{end}' || true
+
+if (( ${#failed_rollouts[@]} > 0 )); then
+  die "rollout failed for: ${failed_rollouts[*]}; inspect the summary above and the Jenkins failure diagnostics"
+fi
 
 log "Deployment finished successfully"

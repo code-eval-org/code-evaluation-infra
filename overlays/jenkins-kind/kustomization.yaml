@@ -1,0 +1,131 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Jenkins deployment sized for a single-node development cluster (e.g. kind).
+# It reuses the production Jenkins overlay (pinned image tags and the real
+# NetworkPolicies from ../../k8s) but reduces replicas and CPU requests so the
+# workloads fit on one node.
+resources:
+  - ../jenkins
+patches:
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: api
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: api
+        namespace: code-eval
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: api
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: autoscaling
+      version: v2
+      kind: HorizontalPodAutoscaler
+      name: api
+    patch: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata:
+        name: api
+        namespace: code-eval
+      spec:
+        minReplicas: 1
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: worker
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: worker
+        namespace: code-eval
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: worker
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: keda.sh
+      version: v1alpha1
+      kind: ScaledObject
+      name: worker-queue
+    patch: |
+      apiVersion: keda.sh/v1alpha1
+      kind: ScaledObject
+      metadata:
+        name: worker-queue
+        namespace: code-eval
+      spec:
+        minReplicaCount: 1
+        maxReplicaCount: 3
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: sandbox-manager
+        namespace: code-eval
+      spec:
+        replicas: 1
+        template:
+          spec:
+            containers:
+              - name: sandbox-manager
+                resources:
+                  requests:
+                    cpu: 100m
+                    memory: 128Mi
+                  limits:
+                    cpu: 500m
+                    memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: redis
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: redis
+        namespace: code-eval
+      spec:
+        template:
+          spec:
+            containers:
+              - name: redis
+                resources:
+                  requests:
+                    cpu: 50m
+                    memory: 128Mi
+                  limits:
+                    cpu: 250m
+                    memory: 512Mi
