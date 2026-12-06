@@ -8,6 +8,8 @@ Compose, Kubernetes, monitoring, Jenkins pipeline, secret templates
 - `alerts/`: reliability, database and edge alert rules.
 - `overlays/staging/` and `overlays/production/`: image-tag and replica overlays.
 - `overlays/jenkins/`: deployment overlay for API, worker and sandbox-manager at public image tag `84457a9`.
+- `scripts/deploy-jenkins.sh`: preflight-checked Jenkins deployment entrypoint (API/RBAC checks, tag selection, rollout verification).
+- `scripts/create-jenkins-kubeconfig.sh`: short-lived deployer kubeconfig generator.
 - `ci/jenkins-rbac.yaml`: least-privilege ServiceAccount, Role and RoleBinding for Jenkins.
 - `docs/kubernetes.md`, `docs/monitoring.md`, `docs/runbook-recovery.md`, `docs/jenkins-kubernetes.md`.
 

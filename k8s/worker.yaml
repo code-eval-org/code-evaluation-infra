@@ -96,6 +96,15 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - import os, redis; redis.from_url(os.environ["CELERY_BROKER_URL"]).ping()
+            periodSeconds: 15
+            timeoutSeconds: 10
+            failureThreshold: 3
           volumeMounts:
             - name: tmp
               mountPath: /tmp

@@ -39,6 +39,13 @@ the cluster administrator and is not modified by the Jenkins deployment.
 kubectl kustomize overlays/jenkins | grep 'image:'
 ```
 
+The pinned tag is only the default. When `PUSH_IMAGES` and `DEPLOY_TO_K8S` are
+both enabled, `scripts/deploy-jenkins.sh` deploys the immutable platform Git SHA
+that the same build produced (`image-tags.env`). Set the `IMAGE_TAG` build
+parameter to deploy an explicit tag instead. The three image tags are rewritten
+in the rendered manifest only; `overlays/jenkins/kustomization.yaml` keeps its
+pinned default so a standalone deploy remains reproducible.
+
 The overlay intentionally excludes `k8s/namespace.yaml`, `k8s/database.yaml`,
 `k8s/frontend.yaml`, `k8s/haproxy.yaml`, `monitoring/` and the cluster-scoped
 `ClusterRole`/`ClusterRoleBinding` resources. The namespace, CloudNativePG
@@ -90,51 +97,79 @@ a short-lived token and a kubeconfig without committing the token:
 
 ```bash
 bash scripts/create-jenkins-kubeconfig.sh
+# If Jenkins cannot reach the server from your local kubeconfig (e.g. kind localhost),
+# override it:
+# SERVER=https://<kubernetes-api>:6443 bash scripts/create-jenkins-kubeconfig.sh
+# Select a non-current context:
+# CONTEXT=kind-codeeval bash scripts/create-jenkins-kubeconfig.sh
+# Verify the generated credential from this machine:
+# VERIFY=true bash scripts/create-jenkins-kubeconfig.sh
 ```
+
+The script refuses to run when no context is selected, warns when the resolved
+API server is loopback-only (Jenkins will normally not be able to reach it), and
+writes the file with `0600` permissions. It never prints the token.
 
 In Jenkins, create a **Secret file** credential with ID `jenkins-kubeconfig`
 and upload the generated `jenkins-kubeconfig` file. Restrict access to that
 credential to the pipeline. Delete the local generated file after uploading.
 
 The token defaults to one hour. For a durable Jenkins installation, rotate the
-file credential from a secured administrative job before expiry. If Jenkins
-runs inside the cluster, prefer its Kubernetes plugin ServiceAccount token
-instead of a long-lived kubeconfig file.
+file credential from a secured administrative job before expiry. An expired
+token makes `kubectl get --raw /readyz` return `401 Unauthorized`; the deploy stage
+fails immediately with an explicit message. If Jenkins runs inside the cluster,
+prefer its Kubernetes plugin ServiceAccount token instead of a long-lived
+kubeconfig file.
 
 The Jenkins agent must reach the Kubernetes API server and must have `kubectl`
 with built-in kustomize support installed. The deploy stage runs
-`kubectl version` and `kubectl kustomize` first, so an unreachable API or a
-missing client fails immediately with a useful error. No kubeconfig, token or
-API credential is stored in Git or printed by the pipeline.
+`kubectl version --client`, `kubectl get --raw /readyz`, a check of the
+`jenkins-deployer` ServiceAccount, and `kubectl auth can-i` checks for every
+resource it applies before touching the cluster, so an unreachable API, bad
+kubeconfig, missing CRD (CloudNativePG/KEDA), or missing permission fails
+immediately with a useful error. No kubeconfig, token or API credential is
+stored in Git or printed by the pipeline.
 
 ## Run the deployment
 
 Enable the `DEPLOY_TO_K8S` build parameter. The existing stages still run first;
-the new final stage:
+`bash scripts/deploy-jenkins.sh` then:
 
 1. loads `KUBECONFIG` from the `jenkins-kubeconfig` credential;
-2. verifies the API, kustomize rendering and the `jenkins-deployer`
-   ServiceAccount;
-3. applies `overlays/jenkins`;
-4. waits for the existing CloudNativePG cluster and the
-   Redis/API/worker/sandbox-manager rollouts;
-5. prints deployments, Pods and the exact image tags in use;
-6. on failure, prints Pods, deployment descriptions and recent Events.
+2. resolves the image tag (`IMAGE_TAG`, or the pushed build tag, or `84457a9`);
+3. verifies the API, the `jenkins-deployer` ServiceAccount and every required
+   RBAC permission, and renders `overlays/jenkins`;
+4. applies the rendered manifest;
+5. waits for the existing CloudNativePG cluster to be `Ready`;
+6. waits for the Redis/API/worker/sandbox-manager rollouts;
+7. prints deployments, Pods, PVCs and the exact image tags in use;
+8. on failure, the Jenkins `post { failure }` block prints deployments, Pods,
+   PVCs, ScaledObjects, deployment descriptions and recent Events.
 
 Manual equivalent:
 
 ```bash
 export KUBECONFIG=./jenkins-kubeconfig
-kubectl apply -f ci/jenkins-rbac.yaml
-kubectl apply -k overlays/jenkins
-kubectl -n code-eval wait --for=condition=Ready cluster.postgresql.cnpg.io/codeeval-db --timeout=600s
-kubectl -n code-eval rollout status deployment/redis --timeout=180s
-kubectl -n code-eval rollout status deployment/api --timeout=300s
-kubectl -n code-eval rollout status deployment/worker --timeout=300s
-kubectl -n code-eval rollout status deployment/sandbox-manager --timeout=300s
-kubectl -n code-eval get deployment api worker sandbox-manager redis
-kubectl -n code-eval get pods -o wide
+export IMAGE_TAG=84457a9   # optional, defaults to the pinned tag
+bash scripts/deploy-jenkins.sh
 ```
+
+To create the deployer identity on a new cluster:
+
+```bash
+kubectl apply -f ci/jenkins-rbac.yaml
+```
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `cannot reach or authenticate to the Kubernetes API` | Jenkins cannot route to the API, or the token expired | Regenerate the kubeconfig with a reachable `SERVER`, rotate the credential |
+| `ServiceAccount jenkins-deployer is missing` | RBAC manifest not applied | `kubectl apply -f ci/jenkins-rbac.yaml` |
+| `required API is not installed` | CloudNativePG or KEDA CRDs absent | Install the operators before deploying |
+| `missing permission` | Role out of date | Re-apply `ci/jenkins-rbac.yaml` |
+| Rollout times out on `api` | Database/Redis not reachable or Secrets missing | Check `kubectl -n code-eval describe pod`, events, and `codeeval-secrets` |
+| Rollout times out on `sandbox-manager` | No node labelled/tainted `code-eval.io/sandbox=true` | Label at least two sandbox nodes |
 
 ## Required from the cluster administrator
 
@@ -144,10 +179,16 @@ kubectl -n code-eval get pods -o wide
 - Existing application Secrets described in `docs/kubernetes.md`. They are not
   created or read by Jenkins.
 - Public GHCR packages `code-eval-api`, `code-eval-worker` and
-  `code-eval-sandbox-manager` at tag `84457a9`.
+  `code-eval-sandbox-manager` at the deployed tag (`84457a9` by default, or the
+  pushed build tag).
 - The `jenkins-deployer` ServiceAccount, Role and RoleBinding from
   `ci/jenkins-rbac.yaml`.
 - Network access from the Jenkins agent to the Kubernetes API server.
 - `kubectl` with kustomize support on the Jenkins agent.
 - The `jenkins-kubeconfig` Secret file credential in Jenkins, rotated according
   to the token lifetime.
+- A CNI that enforces NetworkPolicy. The overlay applies a namespace-wide
+  default-deny ingress policy, so the `allow-*` rules in
+  `k8s/networkpolicies.yaml` must be applied together with the workloads; they
+  permit the Redis, CloudNativePG, HAProxy and monitoring flows the platform
+  depends on.
