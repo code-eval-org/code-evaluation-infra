@@ -71,10 +71,12 @@ Expect `200` responses followed by `429`. Confirm the `RateLimitSpike` alert and
 
 ## Rollback
 
-Student 4's pipeline deploys `overlays/jenkins`. The overlay manages the API,
-worker and sandbox-manager; the CNPG cluster, HAProxy and frontend are prepared
-by the administrator. For a rollback, redeploy the previous immutable tag
-without editing Git:
+Student 4's pipeline deploys `overlays/jenkins-kind` by default (one replica per
+workload for a single-node cluster); use `overlays/jenkins` on a production-sized
+cluster via the `K8S_OVERLAY` parameter. The overlay manages the API, worker and
+sandbox-manager; the CNPG cluster, HAProxy and frontend are prepared by the
+administrator. For a rollback, redeploy the previous immutable tag without
+editing Git:
 
 ```bash
 export KUBECONFIG=./jenkins-kubeconfig

@@ -8,6 +8,8 @@ pipeline {
                  description: 'Deploy the application overlay to Kubernetes')
     string(name: 'IMAGE_TAG', defaultValue: '',
            description: 'Image tag to deploy. Leave empty to use the tag built by this run when PUSH_IMAGES is enabled, otherwise the pinned 84457a9 tag.')
+    string(name: 'K8S_OVERLAY', defaultValue: 'overlays/jenkins-kind',
+           description: 'Kustomize overlay to deploy. overlays/jenkins-kind fits a single-node dev cluster; use overlays/jenkins for a production-sized cluster.')
   }
   environment {
     ORG = 'https://github.com/code-eval-org'
@@ -124,7 +126,7 @@ pipeline {
       steps {
         withCredentials([file(credentialsId: 'jenkins-kubeconfig',
                               variable: 'KUBECONFIG')]) {
-          withEnv(["IMAGE_TAG=${params.IMAGE_TAG}", "PUSH_IMAGES=${params.PUSH_IMAGES}"]) {
+          withEnv(["IMAGE_TAG=${params.IMAGE_TAG}", "PUSH_IMAGES=${params.PUSH_IMAGES}", "OVERLAY=${params.K8S_OVERLAY}"]) {
             sh 'bash scripts/deploy-jenkins.sh'
           }
         }

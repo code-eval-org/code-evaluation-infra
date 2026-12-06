@@ -39,6 +39,13 @@ the cluster administrator and is not modified by the Jenkins deployment.
 kubectl kustomize overlays/jenkins | grep 'image:'
 ```
 
+`overlays/jenkins-kind` reuses that overlay but runs one replica of each workload
+with smaller CPU requests, so it fits a single-node development cluster such as
+kind. It keeps the same pinned images and the real NetworkPolicies. The pipeline
+selects the overlay with the `K8S_OVERLAY` build parameter (default
+`overlays/jenkins-kind`); pass `overlays/jenkins` for a production-sized
+cluster.
+
 The pinned tag is only the default. When `PUSH_IMAGES` and `DEPLOY_TO_K8S` are
 both enabled, `scripts/deploy-jenkins.sh` deploys the immutable platform Git SHA
 that the same build produced (`image-tags.env`). Set the `IMAGE_TAG` build
@@ -68,7 +75,7 @@ This creates:
 - `Role/jenkins-deployer-role`
 - `RoleBinding/jenkins-deployer-binding`
 
-The Role only allows the resources used by `overlays/jenkins`: ConfigMaps,
+The Role only allows the resources used by the Jenkins overlays: ConfigMaps,
 Services, ServiceAccounts, the Redis PVC, Deployments, HPAs, PDBs,
 NetworkPolicies, CronJobs, KEDA ScaledObjects and read-only access to
 CloudNativePG Clusters for the readiness wait. It also has read-only access to
@@ -138,7 +145,8 @@ Enable the `DEPLOY_TO_K8S` build parameter. The existing stages still run first;
 1. loads `KUBECONFIG` from the `jenkins-kubeconfig` credential;
 2. resolves the image tag (`IMAGE_TAG`, or the pushed build tag, or `84457a9`);
 3. verifies the API, the `jenkins-deployer` ServiceAccount and every required
-   RBAC permission, and renders `overlays/jenkins`;
+   RBAC permission, and renders the selected `K8S_OVERLAY`
+   (default `overlays/jenkins-kind`);
 4. applies the rendered manifest;
 5. waits for the existing CloudNativePG cluster to be `Ready`;
 6. waits for the Redis/API/worker/sandbox-manager rollouts;
@@ -150,7 +158,8 @@ Manual equivalent:
 
 ```bash
 export KUBECONFIG=./jenkins-kubeconfig
-export IMAGE_TAG=84457a9   # optional, defaults to the pinned tag
+export IMAGE_TAG=84457a9              # optional, defaults to the pinned tag
+export OVERLAY=overlays/jenkins-kind  # use overlays/jenkins on a large cluster
 bash scripts/deploy-jenkins.sh
 ```
 
@@ -169,6 +178,7 @@ kubectl apply -f ci/jenkins-rbac.yaml
 | `required API is not installed` | CloudNativePG or KEDA CRDs absent | Install the operators before deploying |
 | `missing permission` | Role out of date | Re-apply `ci/jenkins-rbac.yaml` |
 | Rollout times out on `api` | Database/Redis not reachable or Secrets missing | Check `kubectl -n code-eval describe pod`, events, and `codeeval-secrets` |
+| `api` pod `Pending` with `Insufficient cpu` | Production-sized overlay on a cluster that is too small | Deploy `K8S_OVERLAY=overlays/jenkins-kind`, or add node capacity |
 | Rollout times out on `sandbox-manager` | No node labelled/tainted `code-eval.io/sandbox=true` | Label at least two sandbox nodes |
 
 ## Required from the cluster administrator

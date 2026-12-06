@@ -86,6 +86,7 @@ spec:
                 - -c
                 - celery -A db.worker_app:celery_app inspect ping -t 5
             periodSeconds: 10
+            timeoutSeconds: 10
             failureThreshold: 12
           livenessProbe:
             exec:
@@ -115,7 +116,7 @@ spec:
             - name: metrics
               containerPort: 9808
           env:
-            - name: CELERY_BROKER_URL
+            - name: CE_BROKER_URL
               valueFrom:
                 configMapKeyRef:
                   name: codeeval-config
