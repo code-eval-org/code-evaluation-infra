@@ -40,8 +40,8 @@ spec:
             - name: http
               containerPort: 3000
           env:
-            - name: NEXT_PUBLIC_API_BASE_URL
-              value: "/api/v1"
+            - name: API_BASE_URL
+              value: ""
           resources:
             requests:
               cpu: 100m
