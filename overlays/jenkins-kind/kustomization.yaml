@@ -129,3 +129,32 @@ patches:
                   limits:
                     cpu: 250m
                     memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/volumeMounts
+        value:
+          - name: tmp
+            mountPath: /tmp
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value: []
+      - op: replace
+        path: /spec/template/spec/volumes
+        value:
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+      - op: replace
+        path: /spec/template/spec/nodeSelector
+        value: {}
+      - op: replace
+        path: /spec/template/spec/tolerations
+        value: []
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints
+        value: []
