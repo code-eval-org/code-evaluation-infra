@@ -138,6 +138,8 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/volumeMounts
         value:
+          - name: docker-socket
+            mountPath: /var/run/docker.sock
           - name: tmp
             mountPath: /tmp
       - op: replace
@@ -146,6 +148,10 @@ patches:
       - op: replace
         path: /spec/template/spec/volumes
         value:
+          - name: docker-socket
+            hostPath:
+              path: /var/run/docker.sock
+              type: Socket
           - name: tmp
             emptyDir:
               sizeLimit: 64Mi
