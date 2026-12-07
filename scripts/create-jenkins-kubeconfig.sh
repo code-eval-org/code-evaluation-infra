@@ -10,20 +10,25 @@ OUTPUT="${OUTPUT:-jenkins-kubeconfig}"
 CONTEXT="${CONTEXT:-}"
 VERIFY="${VERIFY:-false}"
 
-command -v kubectl >/dev/null 2>&1 || {
-  echo "kubectl is required but was not found in PATH." >&2
-  exit 1
-}
+KUBECTL="${KUBECTL:-kubectl}"
+if ! command -v "$KUBECTL" >/dev/null 2>&1; then
+  if command -v kubectl.exe >/dev/null 2>&1; then
+    KUBECTL="kubectl.exe"
+  else
+    echo "kubectl is required but was not found in PATH (set KUBECTL to its path)." >&2
+    exit 1
+  fi
+fi
 
 context_args=()
 if [[ -n "$CONTEXT" ]]; then
   context_args=(--context "$CONTEXT")
-elif ! kubectl config current-context >/dev/null 2>&1; then
+elif ! "$KUBECTL" config current-context >/dev/null 2>&1; then
   echo "No Kubernetes context is selected. Set CONTEXT or run 'kubectl config use-context'." >&2
   exit 1
 fi
 
-kc() { kubectl ${context_args[@]+"${context_args[@]}"} "$@"; }
+kc() { "$KUBECTL" ${context_args[@]+"${context_args[@]}"} "$@"; }
 view() { kc config view --minify --raw -o jsonpath="$1" 2>/dev/null || true; }
 
 server_was_set=0
@@ -82,7 +87,7 @@ EOF
 chmod 600 "$OUTPUT" 2>/dev/null || true
 
 if [[ "$VERIFY" == "true" ]]; then
-  if KUBECONFIG="$OUTPUT" kubectl auth can-i get deployments -n "$NAMESPACE" >/dev/null 2>&1; then
+  if KUBECONFIG="$OUTPUT" "$KUBECTL" auth can-i get deployments -n "$NAMESPACE" >/dev/null 2>&1; then
     echo "Verified the generated kubeconfig can read deployments in $NAMESPACE."
   else
     echo "WARNING: could not verify the generated kubeconfig against the API server." >&2

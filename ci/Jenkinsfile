@@ -107,7 +107,21 @@ pipeline {
     }
     stage('Build images') {
       steps {
-        sh 'bash scripts/build-images.sh'
+        withEnv(["TAG=${params.IMAGE_TAG}"]) {
+          sh 'bash scripts/build-images.sh'
+        }
+      }
+    }
+    stage('Load images into kind') {
+      when { expression {
+        params.DEPLOY_TO_K8S &&
+        params.K8S_OVERLAY == 'overlays/jenkins-kind' &&
+        !params.PUSH_IMAGES
+      } }
+      steps {
+        withEnv(["TAG=${params.IMAGE_TAG}"]) {
+          sh 'bash scripts/load-kind-images.sh'
+        }
       }
     }
     stage('Push images') {

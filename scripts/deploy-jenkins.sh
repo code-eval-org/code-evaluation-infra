@@ -31,6 +31,9 @@ if [[ -z "$DEPLOY_TAG" && "${PUSH_IMAGES:-false}" == "true" ]]; then
   DEPLOY_TAG="$(sed -n 's/^PLATFORM_TAG=//p' image-tags.env | tail -n 1 | tr -d "\"'\r")"
   [[ -n "$DEPLOY_TAG" ]] || die "PLATFORM_TAG is empty or missing in image-tags.env"
 fi
+if [[ -z "$DEPLOY_TAG" && "${PUSH_IMAGES:-false}" != "true" && "$OVERLAY" == *jenkins-kind && -f image-tags.env ]]; then
+  DEPLOY_TAG="$(sed -n 's/^PLATFORM_TAG=//p' image-tags.env | tail -n 1 | tr -d "\"'\r")"
+fi
 DEPLOY_TAG="${DEPLOY_TAG:-$DEFAULT_TAG}"
 
 if [[ ! "$DEPLOY_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then

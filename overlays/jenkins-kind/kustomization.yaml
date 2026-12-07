@@ -129,3 +129,86 @@ patches:
                   limits:
                     cpu: 250m
                     memory: 512Mi
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: sandbox-manager
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/volumeMounts
+        value:
+          - name: docker-socket
+            mountPath: /var/run/docker.sock
+          - name: tmp
+            mountPath: /tmp
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value: []
+      - op: replace
+        path: /spec/template/spec/volumes
+        value:
+          - name: docker-socket
+            hostPath:
+              path: /var/run/docker.sock
+              type: Socket
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+      - op: replace
+        path: /spec/template/spec/nodeSelector
+        value: {}
+      - op: replace
+        path: /spec/template/spec/tolerations
+        value: []
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints
+        value: []
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: api
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/command
+        value:
+          - python
+          - -m
+          - uvicorn
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value:
+          - db.api_app:app
+          - --host
+          - 0.0.0.0
+          - --port
+          - "8000"
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: worker
+    patch: |
+      - op: replace
+        path: /spec/template/spec/containers/0/startupProbe
+        value:
+          exec:
+            command:
+              - python
+              - -c
+              - import os, redis; redis.from_url(os.environ['CELERY_BROKER_URL']).ping()
+          periodSeconds: 10
+          timeoutSeconds: 15
+          failureThreshold: 12
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe
+        value:
+          exec:
+            command:
+              - python
+              - -c
+              - import os, redis; redis.from_url(os.environ['CELERY_BROKER_URL']).ping()
+          periodSeconds: 30
+          timeoutSeconds: 15
+          failureThreshold: 3
