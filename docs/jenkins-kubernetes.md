@@ -154,6 +154,17 @@ Enable the `DEPLOY_TO_K8S` build parameter. The existing stages still run first;
 8. on failure, the Jenkins `post { failure }` block prints deployments, Pods,
    PVCs, ScaledObjects, deployment descriptions and recent Events.
 
+### Kind local builds (no registry push)
+
+On `overlays/jenkins-kind` with `PUSH_IMAGES=false`, the pipeline imports the
+images it just built into the kind node (`scripts/load-kind-images.sh`, which
+runs `docker save | docker exec <node> ctr --namespace k8s.io images import -`)
+before deploying. Set `IMAGE_TAG` to the tag built by the run (for example
+`84457a9-j1`); `build-images.sh` honours it, the load stage imports that tag,
+and `deploy-jenkins.sh` rewrites the pinned image tags to it. A non-empty
+`IMAGE_TAG` is required here so the deployment spec changes and the new pods
+use the freshly loaded image instead of a cached one.
+
 Manual equivalent:
 
 ```bash

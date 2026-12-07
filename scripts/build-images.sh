@@ -7,7 +7,7 @@ INFRA_DIR="${INFRA_DIR:-.}"
 PLATFORM_DIR="${PLATFORM_DIR:-platform}"
 FRONTEND_DIR="${FRONTEND_DIR:-frontend}"
 
-TAG="$(git -C "$PLATFORM_DIR" rev-parse --short HEAD)"
+TAG="${TAG:-$(git -C "$PLATFORM_DIR" rev-parse --short HEAD)}"
 echo "Platform image tag: $TAG"
 
 build() {
