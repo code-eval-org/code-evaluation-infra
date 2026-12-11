@@ -16,6 +16,7 @@ DEFAULT_TAG="${DEFAULT_TAG:-84457a9}"
 REQUEST_TIMEOUT="${REQUEST_TIMEOUT:-15s}"
 DB_WAIT_TIMEOUT="${DB_WAIT_TIMEOUT:-600s}"
 ROLLOUT_TIMEOUT="${ROLLOUT_TIMEOUT:-300s}"
+DEPLOY_MARKER="${DEPLOY_MARKER:-.deploy-applied}"
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -98,7 +99,11 @@ for image in code-eval-api code-eval-worker code-eval-sandbox-manager; do
 done
 
 log "Applying $OVERLAY"
+rm -f "$DEPLOY_MARKER"
 printf '%s\n' "$manifest" | kubectl apply -f - --request-timeout="$REQUEST_TIMEOUT"
+# Marker consumed by the Jenkins post { failure } block: only roll back when a
+# manifest was actually applied by this run.
+: > "$DEPLOY_MARKER"
 
 log "Waiting for CloudNativePG cluster codeeval-db to be Ready"
 kubectl -n "$NAMESPACE" wait --for=condition=Ready \

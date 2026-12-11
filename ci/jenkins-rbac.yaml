@@ -40,6 +40,19 @@ rules:
       - get
       - list
       - watch
+  # Short-lived migration/seed tool pods created by scripts/migrate-and-seed.sh.
+  - apiGroups: [""]
+    resources:
+      - pods
+    verbs:
+      - create
+      - delete
+  - apiGroups: [""]
+    resources:
+      - pods/exec
+    verbs:
+      - create
+      - get
   - apiGroups:
       - apps
     resources:
