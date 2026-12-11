@@ -2,6 +2,8 @@ pipeline {
   agent any
   parameters {
     string(name: 'PLATFORM_BRANCH', defaultValue: 'main')
+    string(name: 'FRONTEND_BRANCH', defaultValue: 'main',
+           description: 'Branch of code-evaluation-frontend to typecheck and build.')
     booleanParam(name: 'PUSH_IMAGES', defaultValue: false,
                  description: 'Push the images to GHCR')
     booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: false,
@@ -9,24 +11,75 @@ pipeline {
     string(name: 'IMAGE_TAG', defaultValue: '',
            description: 'Image tag to deploy. Leave empty to use the tag built by this run when PUSH_IMAGES is enabled, otherwise the pinned 84457a9 tag.')
     string(name: 'K8S_OVERLAY', defaultValue: 'overlays/jenkins-kind',
-           description: 'Kustomize overlay to deploy. overlays/jenkins-kind fits a single-node dev cluster; use overlays/jenkins for a production-sized cluster.')    booleanParam(name: 'RUN_MIGRATE', defaultValue: false,
-                 description: 'After deploy: run alembic upgrade head and seed the problems (staging only, idempotent)')
+           description: 'Kustomize overlay to deploy. overlays/jenkins-kind fits a single-node dev cluster; use overlays/jenkins for a production-sized cluster.')
+    booleanParam(name: 'RUN_MIGRATIONS', defaultValue: true,
+                 description: 'Run Alembic migrations before deploying (requires DEPLOY_TO_K8S).')
+    booleanParam(name: 'RUN_SEED', defaultValue: true,
+                 description: 'Load code-evaluation-problems into the database after deploying (requires DEPLOY_TO_K8S).')
+    booleanParam(name: 'SMOKE_TEST', defaultValue: true,
+                 description: 'Run the post-deployment smoke test (requires DEPLOY_TO_K8S).')
+    booleanParam(name: 'SMOKE_SUBMISSION', defaultValue: true,
+                 description: 'Include an end-to-end submission in the smoke test (API -> Redis -> worker -> sandbox -> DB).')
+    booleanParam(name: 'ROLLBACK_ON_FAILURE', defaultValue: true,
+                 description: 'Roll the deployment back to the previous revision when the Deploy stage fails.')
+    booleanParam(name: 'ROLLBACK', defaultValue: false,
+                 description: 'Only roll the platform deployments back to their previous revision; skips tests, build and deploy.')
+    booleanParam(name: 'RUN_FRONTEND_CHECKS', defaultValue: true,
+                 description: 'Typecheck and build the frontend (slow on the first run, then cached).')
     booleanParam(name: 'DEMO_FAIL_SMOKE', defaultValue: false,
-                 description: 'Demo only: make the smoke test fail on purpose to show the automatic rollback')
+                 description: 'Demo only: submit a wrong solution so the smoke test fails and the rollback is triggered.')
   }
   environment {
     ORG = 'https://github.com/code-eval-org'
   }
   stages {
+    stage('Rollback') {
+      when { expression { params.ROLLBACK } }
+      options { timeout(time: 20, unit: 'MINUTES') }
+      steps {
+        withCredentials([file(credentialsId: 'jenkins-kubeconfig',
+                              variable: 'KUBECONFIG')]) {
+          sh 'bash scripts/rollback-jenkins.sh'
+        }
+      }
+    }
     stage('Checkout') {
+      when { expression { !params.ROLLBACK } }
       steps {
         dir('platform') {
           git url: "${ORG}/code-evaluation-platform.git",
               branch: params.PLATFORM_BRANCH, credentialsId: 'github-token'
         }
+        dir('problems') {
+          git url: "${ORG}/code-evaluation-problems.git",
+              branch: 'main', credentialsId: 'github-token'
+        }
+        dir('frontend') {
+          git url: "${ORG}/code-evaluation-frontend.git",
+              branch: params.FRONTEND_BRANCH, credentialsId: 'github-token'
+        }
+      }
+    }
+    stage('Frontend checks') {
+      when { expression { !params.ROLLBACK && params.RUN_FRONTEND_CHECKS } }
+      options { timeout(time: 45, unit: 'MINUTES') }
+      steps {
+        script {
+          docker.image('node:20-alpine').inside('-e HOME=/tmp -e NEXT_TELEMETRY_DISABLED=1 -e npm_config_cache=/npm-cache -v code-eval-npm-cache:/npm-cache') {
+            sh '''
+              rm -rf /tmp/frontend
+              cp -a frontend /tmp/frontend
+              cd /tmp/frontend
+              npm ci --prefer-offline --no-audit --no-fund
+              npm run typecheck
+              npm run build
+            '''
+          }
+        }
       }
     }
     stage('Backend tests') {
+      when { expression { !params.ROLLBACK } }
       steps {
         script {
           docker.image('python:3.12-slim').inside('-e HOME=/tmp') {
@@ -42,6 +95,7 @@ pipeline {
       }
     }
     stage('Sandbox-manager tests') {
+      when { expression { !params.ROLLBACK } }
       steps {
         script {
           docker.image('python:3.12-slim').inside('-e HOME=/tmp') {
@@ -57,6 +111,7 @@ pipeline {
       }
     }
     stage('Database tests') {
+      when { expression { !params.ROLLBACK } }
       steps {
         script {
           docker.image('postgres:16-alpine').withRun('-e POSTGRES_PASSWORD=test -e POSTGRES_DB=codeeval_test') { pg ->
@@ -77,11 +132,8 @@ pipeline {
       }
     }
     stage('Seed test') {
+      when { expression { !params.ROLLBACK } }
       steps {
-        dir('problems') {
-          git url: "${ORG}/code-evaluation-problems.git",
-              branch: 'main', credentialsId: 'github-token'
-        }
         script {
           docker.image('postgres:16-alpine').withRun('-e POSTGRES_PASSWORD=test -e POSTGRES_DB=codeeval_seed') { pg ->
             timeout(time: 3, unit: 'MINUTES') {
@@ -104,11 +156,9 @@ pipeline {
           }
         }
       }
-      post {
-        always { sh 'rm -rf problems' }
-      }
     }
     stage('Build images') {
+      when { expression { !params.ROLLBACK } }
       steps {
         withEnv(["TAG=${params.IMAGE_TAG}"]) {
           sh 'bash scripts/build-images.sh'
@@ -117,6 +167,7 @@ pipeline {
     }
     stage('Load images into kind') {
       when { expression {
+        !params.ROLLBACK &&
         params.DEPLOY_TO_K8S &&
         params.K8S_OVERLAY == 'overlays/jenkins-kind' &&
         !params.PUSH_IMAGES
@@ -128,7 +179,7 @@ pipeline {
       }
     }
     stage('Push images') {
-      when { expression { params.PUSH_IMAGES } }
+      when { expression { !params.ROLLBACK && params.PUSH_IMAGES } }
       steps {
         withCredentials([usernamePassword(credentialsId: 'ghcr-token',
                                           usernameVariable: 'GHCR_USER',
@@ -137,8 +188,26 @@ pipeline {
         }
       }
     }
+    stage('Migrate database') {
+      when { expression {
+        !params.ROLLBACK && params.DEPLOY_TO_K8S && params.RUN_MIGRATIONS
+      } }
+      options { timeout(time: 15, unit: 'MINUTES') }
+      steps {
+        withCredentials([file(credentialsId: 'jenkins-kubeconfig',
+                              variable: 'KUBECONFIG')]) {
+          withEnv(["IMAGE_TAG=${params.IMAGE_TAG}",
+                   "PUSH_IMAGES=${params.PUSH_IMAGES}",
+                   "OVERLAY=${params.K8S_OVERLAY}",
+                   "MIGRATE=true",
+                   "SEED=false"]) {
+            sh 'bash scripts/migrate-and-seed.sh'
+          }
+        }
+      }
+    }
     stage('Deploy to Kubernetes') {
-      when { expression { params.DEPLOY_TO_K8S } }
+      when { expression { !params.ROLLBACK && params.DEPLOY_TO_K8S } }
       options { timeout(time: 30, unit: 'MINUTES') }
       steps {
         withCredentials([file(credentialsId: 'jenkins-kubeconfig',
@@ -170,61 +239,48 @@ pipeline {
               echo '==> recent events'
               kubectl -n code-eval get events --sort-by=.lastTimestamp | tail -n 50
             '''
+            script {
+              if (params.ROLLBACK_ON_FAILURE && fileExists('.deploy-applied')) {
+                echo '==> rolling back to the previous deployment revision'
+                sh 'bash scripts/rollback-jenkins.sh || true'
+              }
+            }
           }
         }
       }
     }
-    stage('Migrate & seed (staging)') {
-      when { expression { params.DEPLOY_TO_K8S && params.RUN_MIGRATE } }
-      options { timeout(time: 10, unit: 'MINUTES') }
+    stage('Seed database') {
+      when { expression {
+        !params.ROLLBACK && params.DEPLOY_TO_K8S && params.RUN_SEED
+      } }
+      options { timeout(time: 15, unit: 'MINUTES') }
       steps {
-        dir('problems') {
-          git url: "${ORG}/code-evaluation-problems.git",
-              branch: 'main', credentialsId: 'github-token'
-        }
         withCredentials([file(credentialsId: 'jenkins-kubeconfig',
                               variable: 'KUBECONFIG')]) {
-          sh '''#!/usr/bin/env bash
-            set -euo pipefail
-            export KUBECONFIG="$KUBECONFIG"
-            API="deploy/api"
-            echo "==> alembic upgrade head"
-            kubectl -n code-eval exec "$API" -c api -- sh -c \
-              'cd /app && ALEMBIC_CONFIG=db/migrations/alembic.ini alembic upgrade head && ALEMBIC_CONFIG=db/migrations/alembic.ini alembic current'
-            echo "==> copying problems into the API pod (/tmp, never into an image)"
-            kubectl -n code-eval exec "$API" -c api -- sh -c 'rm -rf /tmp/problems && mkdir -p /tmp/problems'
-            tar -C problems/problems -cf - . | kubectl -n code-eval exec -i "$API" -c api -- tar -xf - -C /tmp/problems
-            echo "==> seed (idempotent)"
-            kubectl -n code-eval exec "$API" -c api -- sh -c 'cd /app && python db/seed/seed.py --problems-dir /tmp/problems'
-            kubectl -n code-eval exec "$API" -c api -- rm -rf /tmp/problems
-          '''
+          withEnv(["IMAGE_TAG=${params.IMAGE_TAG}",
+                   "PUSH_IMAGES=${params.PUSH_IMAGES}",
+                   "OVERLAY=${params.K8S_OVERLAY}",
+                   "PROBLEMS_DIR=problems/problems",
+                   "MIGRATE=false",
+                   "SEED=true"]) {
+            sh 'bash scripts/migrate-and-seed.sh'
+          }
         }
-      }
-      post {
-        always { sh 'rm -rf problems' }
       }
     }
     stage('Smoke test') {
-      when { expression { params.DEPLOY_TO_K8S } }
-      options { timeout(time: 8, unit: 'MINUTES') }
+      when { expression {
+        !params.ROLLBACK && params.DEPLOY_TO_K8S && params.SMOKE_TEST
+      } }
+      options { timeout(time: 10, unit: 'MINUTES') }
       steps {
         withCredentials([file(credentialsId: 'jenkins-kubeconfig',
                               variable: 'KUBECONFIG')]) {
-          withEnv(["DEMO_FAIL_SMOKE=${params.DEMO_FAIL_SMOKE}"]) {
-            sh '''#!/usr/bin/env bash
-              set -euo pipefail
-              export KUBECONFIG="$KUBECONFIG"
-              API="deploy/api"
-              if [ "$DEMO_FAIL_SMOKE" = "true" ]; then
-                echo "==> DEMO: sending a wrong solution but expecting 'passed' (this must fail)"
-                kubectl -n code-eval exec -i "$API" -c api -- env SMOKE_EXPECT=passed SMOKE_CODE='print(1)' python - < scripts/smoke_test.py
-              else
-                echo "==> positive test: a correct solution must be 'passed'"
-                kubectl -n code-eval exec -i "$API" -c api -- env SMOKE_EXPECT=passed python - < scripts/smoke_test.py
-                echo "==> negative test: a wrong solution must be 'failed'"
-                kubectl -n code-eval exec -i "$API" -c api -- env SMOKE_EXPECT=failed SMOKE_CODE='print(1)' python - < scripts/smoke_test.py
-              fi
-            '''
+          withEnv(["SMOKE_SUBMISSION=${params.SMOKE_SUBMISSION.toString()}",
+                   "SMOKE_REQUIRE_PROBLEMS=${params.RUN_SEED.toString()}",
+                   "SMOKE_PROBLEM_ID=00000000-0000-0000-0000-000000000001",
+                   "SMOKE_CODE=${params.DEMO_FAIL_SMOKE ? 'print(1)' : 'print(int(input()) * 2)'}"]) {
+            sh 'bash scripts/smoke-test.sh'
           }
         }
       }
@@ -232,20 +288,12 @@ pipeline {
         failure {
           withCredentials([file(credentialsId: 'jenkins-kubeconfig',
                                 variable: 'KUBECONFIG')]) {
-            sh '''#!/usr/bin/env bash
-              set +e
-              export KUBECONFIG="$KUBECONFIG"
-              echo "==> Smoke test failed: rolling back api, worker and sandbox-manager"
-              for d in api worker sandbox-manager; do
-                kubectl -n code-eval rollout undo deployment/$d
-              done
-              for d in api worker sandbox-manager; do
-                kubectl -n code-eval rollout status deployment/$d --timeout=300s
-              done
-              echo "==> images running after rollback"
-              kubectl -n code-eval get deployment api worker sandbox-manager \
-                -o jsonpath='{range .items[*]}{.metadata.name}{"="}{.spec.template.spec.containers[0].image}{"\\n"}{end}'
-            '''
+            script {
+              if (params.ROLLBACK_ON_FAILURE && fileExists('.deploy-applied')) {
+                echo '==> smoke test failed: rolling back to the previous deployment revision'
+                sh 'bash scripts/rollback-jenkins.sh || true'
+              }
+            }
           }
         }
       }
