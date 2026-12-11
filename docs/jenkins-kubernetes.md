@@ -4,7 +4,9 @@
 
 `ci/Jenkinsfile` is the pipeline maintained by Student 4. It already:
 
-- checks out `code-evaluation-platform` and `code-evaluation-problems`;
+- checks out `code-evaluation-platform`, `code-evaluation-problems` and
+  `code-evaluation-frontend`;
+- runs frontend `npm ci`, `npm run typecheck` and `npm run build` in `node:20-alpine`;
 - runs backend, sandbox-manager, database and seed tests in Docker containers;
 - builds `ghcr.io/code-eval-org/code-eval-api`, `code-eval-worker` and
   `code-eval-sandbox-manager` with the platform Git SHA;
@@ -33,8 +35,9 @@ A `401` or `403` means the package is missing or still private; publish it or
 change its visibility to public. The pipeline deliberately has no registry pull
 secret.
 
-The frontend is not built or pushed by this pipeline. It is pre-provisioned by
-the cluster administrator and is not modified by the Jenkins deployment.
+The pipeline typechecks and builds the frontend, but it does not build or push a
+frontend image. The deployed frontend image is pre-provisioned by the cluster
+administrator and is not modified by the Jenkins deployment.
 
 ## Deployment overlay
 

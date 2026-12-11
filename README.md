@@ -14,9 +14,9 @@ Compose, Kubernetes, monitoring, Jenkins pipeline, secret templates
 - `scripts/smoke-test.sh`: post-deployment health, problems and optional end-to-end submission checks.
 - `scripts/rollback-jenkins.sh`: `kubectl rollout undo` for the platform deployments.
 - `scripts/create-jenkins-kubeconfig.sh`: short-lived deployer kubeconfig generator.
-- `ci/Jenkinsfile`: tests, build, push, migrate, deploy, seed, smoke test and rollback.
+- `ci/Jenkinsfile`: frontend checks, tests, build, push, migrate, deploy, seed, smoke test and rollback.
 - `ci/jenkins-rbac.yaml`: least-privilege ServiceAccount, Role and RoleBinding for Jenkins.
-- `.github/workflows/ci.yml`: pull-request validation (shellcheck, kustomize, compose).
+- `.github/workflows/ci.yml`: pull-request validation (shellcheck, kustomize, compose, frontend typecheck/build).
 - `ci/README.md`: pipeline parameters, credentials, migrate/seed/smoke/rollback and branch cleanup.
 - `docs/kubernetes.md`, `docs/monitoring.md`, `docs/runbook-recovery.md`, `docs/jenkins-kubernetes.md`.
 

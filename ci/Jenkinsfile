@@ -2,6 +2,8 @@ pipeline {
   agent any
   parameters {
     string(name: 'PLATFORM_BRANCH', defaultValue: 'main')
+    string(name: 'FRONTEND_BRANCH', defaultValue: 'main',
+           description: 'Branch of code-evaluation-frontend to typecheck and build.')
     booleanParam(name: 'PUSH_IMAGES', defaultValue: false,
                  description: 'Push the images to GHCR')
     booleanParam(name: 'DEPLOY_TO_K8S', defaultValue: false,
@@ -47,6 +49,28 @@ pipeline {
         dir('problems') {
           git url: "${ORG}/code-evaluation-problems.git",
               branch: 'main', credentialsId: 'github-token'
+        }
+        dir('frontend') {
+          git url: "${ORG}/code-evaluation-frontend.git",
+              branch: params.FRONTEND_BRANCH, credentialsId: 'github-token'
+        }
+      }
+    }
+    stage('Frontend checks') {
+      when { expression { !params.ROLLBACK } }
+      options { timeout(time: 20, unit: 'MINUTES') }
+      steps {
+        script {
+          docker.image('node:20-alpine').inside('-e HOME=/tmp -e NEXT_TELEMETRY_DISABLED=1') {
+            sh '''
+              rm -rf /tmp/frontend
+              cp -a frontend /tmp/frontend
+              cd /tmp/frontend
+              npm ci
+              npm run typecheck
+              npm run build
+            '''
+          }
         }
       }
     }
