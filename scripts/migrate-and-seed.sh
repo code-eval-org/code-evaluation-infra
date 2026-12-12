@@ -29,7 +29,13 @@ DO_SEED="${SEED:-true}"
 SEED_PRUNE="${SEED_PRUNE:-false}"
 READY_TIMEOUT="${READY_TIMEOUT:-180s}"
 RUN_ID="${BUILD_NUMBER:-$(date +%s)}"
-POD="${TOOL_POD:-codeeval-dbtool-${RUN_ID}}"
+case "${DO_MIGRATE}/${DO_SEED}" in
+  true/true) POD_KIND="migrate-seed" ;;
+  true/*) POD_KIND="migrate" ;;
+  */true) POD_KIND="seed" ;;
+  *) POD_KIND="run" ;;
+esac
+POD="${TOOL_POD:-codeeval-dbtool-${RUN_ID}-${POD_KIND}}"
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -69,11 +75,11 @@ if [[ "$DO_SEED" == "true" && ! -d "$PROBLEMS_DIR" ]]; then
 fi
 
 cleanup() {
-  kubectl -n "$NAMESPACE" delete pod "$POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl -n "$NAMESPACE" delete pod "$POD" --ignore-not-found --wait=true --timeout=60s >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-kubectl -n "$NAMESPACE" delete pod "$POD" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+kubectl -n "$NAMESPACE" delete pod "$POD" --ignore-not-found --wait=true --timeout=60s >/dev/null 2>&1 || true
 
 log "Creating tool pod $POD"
 kubectl apply -f - >/dev/null <<EOF
@@ -89,6 +95,7 @@ metadata:
 spec:
   restartPolicy: Never
   activeDeadlineSeconds: 3600
+  terminationGracePeriodSeconds: 1
   automountServiceAccountToken: false
   securityContext:
     runAsNonRoot: true
