@@ -4,12 +4,20 @@
 
 `ci/Jenkinsfile` is the pipeline maintained by Student 4. It already:
 
-- checks out `code-evaluation-platform` into `platform`;
+- checks out `code-evaluation-platform`, `code-evaluation-problems` and
+  `code-evaluation-frontend`;
+- runs frontend `npm ci`, `npm run typecheck` and `npm run build` in `node:20-alpine`;
 - runs backend, sandbox-manager, database and seed tests in Docker containers;
 - builds `ghcr.io/code-eval-org/code-eval-api`, `code-eval-worker` and
   `code-eval-sandbox-manager` with the platform Git SHA;
 - optionally pushes those images with `scripts/tag-and-push.sh` using the
-  existing `ghcr-token` Jenkins credential.
+  existing `ghcr-token` Jenkins credential;
+- runs Alembic migrations before the rollout (`scripts/migrate-and-seed.sh`);
+- deploys the overlay and waits for the rollouts (`scripts/deploy-jenkins.sh`);
+- loads the problems into PostgreSQL (`scripts/migrate-and-seed.sh`);
+- runs a post-deployment smoke test (`scripts/smoke-test.sh`);
+- rolls back to the previous ReplicaSet when the Deploy stage fails
+  (`scripts/rollback-jenkins.sh`, `ROLLBACK_ON_FAILURE=true`).
 
 The platform tag for this delivery is `84457a9`. GHCR packages for the three
 platform services are public, so the Kubernetes manifests do not use
@@ -27,8 +35,9 @@ A `401` or `403` means the package is missing or still private; publish it or
 change its visibility to public. The pipeline deliberately has no registry pull
 secret.
 
-The frontend is not built or pushed by this pipeline. It is pre-provisioned by
-the cluster administrator and is not modified by the Jenkins deployment.
+The pipeline typechecks and builds the frontend, but it does not build or push a
+frontend image. The deployed frontend image is pre-provisioned by the cluster
+administrator and is not modified by the Jenkins deployment.
 
 ## Deployment overlay
 
@@ -80,7 +89,9 @@ Services, ServiceAccounts, the Redis PVC, Deployments, HPAs, PDBs,
 NetworkPolicies, CronJobs, KEDA ScaledObjects and read-only access to
 CloudNativePG Clusters for the readiness wait. It also has read-only access to
 Pods, Pod logs, Endpoints, Events and ReplicaSets for rollout and failure
-diagnostics. It has no cluster-scoped permissions and no access to Secrets.
+diagnostics, plus create/delete on Pods and create on `pods/exec` for the
+short-lived migration/seed tool pod and the smoke test. It has no cluster-scoped
+permissions and no access to Secrets.
 
 Verify the effective permissions:
 
@@ -139,20 +150,52 @@ stored in Git or printed by the pipeline.
 
 ## Run the deployment
 
-Enable the `DEPLOY_TO_K8S` build parameter. The existing stages still run first;
-`bash scripts/deploy-jenkins.sh` then:
+Enable the `DEPLOY_TO_K8S` build parameter. The test and build stages still run
+first, then:
 
-1. loads `KUBECONFIG` from the `jenkins-kubeconfig` credential;
-2. resolves the image tag (`IMAGE_TAG`, or the pushed build tag, or `84457a9`);
-3. verifies the API, the `jenkins-deployer` ServiceAccount and every required
-   RBAC permission, and renders the selected `K8S_OVERLAY`
-   (default `overlays/jenkins-kind`);
-4. applies the rendered manifest;
-5. waits for the existing CloudNativePG cluster to be `Ready`;
-6. waits for the Redis/API/worker/sandbox-manager rollouts;
-7. prints deployments, Pods, PVCs and the exact image tags in use;
-8. on failure, the Jenkins `post { failure }` block prints deployments, Pods,
-   PVCs, ScaledObjects, deployment descriptions and recent Events.
+1. **Migrate database** (`RUN_MIGRATIONS=true`): `scripts/migrate-and-seed.sh`
+   creates a short-lived pod from the API image, runs
+   `alembic upgrade head` and deletes the pod. It runs before the rollout so
+   new code never starts against the old schema.
+2. **Deploy** (`scripts/deploy-jenkins.sh`):
+   loads `KUBECONFIG` from the `jenkins-kubeconfig` credential, resolves the
+   image tag (`IMAGE_TAG`, or the pushed build tag, or `84457a9`), verifies the
+   API, the `jenkins-deployer` ServiceAccount and every required RBAC
+   permission, renders the selected `K8S_OVERLAY` (default
+   `overlays/jenkins-kind`), applies it, waits for the existing CloudNativePG
+   cluster to be `Ready`, waits for the Redis/API/worker/sandbox-manager
+   rollouts and prints deployments, Pods, PVCs and the exact image tags.
+3. **Seed database** (`RUN_SEED=true`): `scripts/migrate-and-seed.sh` streams
+   `problems/problems` into the tool pod and runs `python db/seed/seed.py`.
+4. **Smoke test** (`SMOKE_TEST=true`): `scripts/smoke-test.sh` checks
+   `/health/live`, `/health/ready`, `/api/v1/problems`, the worker Redis
+   connection, and with `SMOKE_SUBMISSION=true` a full submission through
+   API → Redis → worker → sandbox → PostgreSQL.
+5. **On Deploy failure**, the stage-level `post { failure }` prints diagnostics,
+   then `scripts/rollback-jenkins.sh` runs when `ROLLBACK_ON_FAILURE=true` and
+   `scripts/deploy-jenkins.sh` had applied a manifest (the `.deploy-applied`
+   marker). Set `ROLLBACK=true` to run only the rollback stage.
+
+### Migrations and seed
+
+`scripts/migrate-and-seed.sh` never exposes `DATABASE_URL` to Jenkins: the tool
+pod reads it through `envFrom` `codeeval-secrets`. The same image that was
+deployed is used for the migration. The problems directory comes from the
+workspace checkout, not from the image.
+
+```bash
+export KUBECONFIG=./jenkins-kubeconfig
+PROBLEMS_DIR=problems/problems MIGRATE=true SEED=true \
+  IMAGE_TAG=84457a9 bash scripts/migrate-and-seed.sh
+```
+
+### Smoke test and rollback
+
+```bash
+export KUBECONFIG=./jenkins-kubeconfig
+SMOKE_SUBMISSION=true bash scripts/smoke-test.sh
+bash scripts/rollback-jenkins.sh
+```
 
 ### Kind local builds (no registry push)
 
@@ -191,6 +234,11 @@ kubectl apply -f ci/jenkins-rbac.yaml
 | Rollout times out on `api` | Database/Redis not reachable or Secrets missing | Check `kubectl -n code-eval describe pod`, events, and `codeeval-secrets` |
 | `api` pod `Pending` with `Insufficient cpu` | Production-sized overlay on a cluster that is too small | Deploy `K8S_OVERLAY=overlays/jenkins-kind`, or add node capacity |
 | Rollout times out on `sandbox-manager` | No node labelled/tainted `code-eval.io/sandbox=true` | Label at least two sandbox nodes |
+| Migration stage times out waiting for the tool pod | Image not reachable from the cluster, or `codeeval-secrets` missing | Check `kubectl -n code-eval describe pod codeeval-dbtool-*` and the image tag |
+| Seed stage fails with `problems directory not found` | `code-evaluation-problems` was not checked out on the agent | Keep the `Checkout` stage enabled (it clones `problems`) |
+| Smoke test fails on `/health/ready` | PostgreSQL or Redis unreachable | Check `codeeval-secrets`, the CNPG cluster and the Redis pod |
+| Smoke test submission times out | No sandbox node, or the sandbox socket is unavailable | Check `sandbox-manager` logs and the dedicated sandbox nodes |
+| `nothing was rolled back` | The deployment has only one revision | Nothing to undo; the previous image is already running |
 
 ## Required from the cluster administrator
 

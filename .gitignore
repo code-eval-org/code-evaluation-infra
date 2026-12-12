@@ -2,3 +2,4 @@ __pycache__/
 *.py[cod]
 image-tags.env
 jenkins-kubeconfig
+.deploy-applied
